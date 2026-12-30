@@ -133,6 +133,14 @@ pub struct DockConfig {
     pub show_running_apps: bool,
     /// Show Recycle Bin at the end of the Dock.
     pub show_recycle_bin: bool,
+    /// Show recent Downloads Stack next to Recycle Bin.
+    pub show_downloads_stack: bool,
+    /// Automatically hide Dock and Menu Bar when a foreground app is full-screen.
+    pub smart_fullscreen_hide: bool,
+    /// Show live DWM window preview thumbnails when hovering open Dock apps.
+    pub show_window_previews: bool,
+    /// On secondary monitors, show only apps that have a window on that monitor.
+    pub secondary_monitor_filter: bool,
     /// Show hover tooltips above icons.
     pub show_tooltips: bool,
     /// Taskbar integration mode (default: Mode A coexist).
@@ -166,6 +174,10 @@ impl Default for DockConfig {
             show_running_indicators: true,
             show_running_apps: true,
             show_recycle_bin: true,
+            show_downloads_stack: true,
+            smart_fullscreen_hide: true,
+            show_window_previews: true,
+            secondary_monitor_filter: false,
             show_tooltips: true,
             taskbar_mode: TaskbarMode::Coexist,
             show_status_tray: true,

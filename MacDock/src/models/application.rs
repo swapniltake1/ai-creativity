@@ -112,6 +112,8 @@ pub struct DockItem {
     pub is_pinned: bool,
     /// If true, this is the Recycle Bin special item (placed after the second divider).
     pub is_trash: bool,
+    /// If true, this is the Downloads Stack special item (next to Recycle Bin).
+    pub is_downloads: bool,
 }
 
 impl DockItem {
@@ -137,6 +139,7 @@ impl DockItem {
             is_running: false,
             is_pinned: true,
             is_trash: false,
+            is_downloads: false,
         }
     }
 
@@ -155,6 +158,7 @@ impl DockItem {
             is_running: !r.windows.is_empty(),
             is_pinned: false,
             is_trash: false,
+            is_downloads: false,
         }
     }
 
@@ -172,6 +176,25 @@ impl DockItem {
             is_running: false,
             is_pinned: false,
             is_trash: true,
+            is_downloads: false,
+        }
+    }
+
+    pub fn downloads() -> Self {
+        Self {
+            id: "__macdock_downloads__".to_string(),
+            name: "Downloads".to_string(),
+            target: "macdock:downloads".to_string(),
+            arguments: String::new(),
+            icon_path: None,
+            icon_index: 0,
+            source: AppSource::Special,
+            windows: Vec::new(),
+            is_active: false,
+            is_running: false,
+            is_pinned: false,
+            is_trash: false,
+            is_downloads: true,
         }
     }
 
@@ -189,6 +212,7 @@ impl DockItem {
             is_running: false,
             is_pinned: true,
             is_trash: false,
+            is_downloads: false,
         }
     }
 }

@@ -472,6 +472,12 @@ pub fn local_ymd() -> (i32, u32, u32) {
     (st.wYear as i32, st.wMonth as u32, st.wDay as u32)
 }
 
+/// Returns local `(hour_24, minute, second)` for live analog clock hands.
+pub fn local_hms() -> (u32, u32, u32) {
+    let st = unsafe { GetLocalTime() };
+    (st.wHour as u32, st.wMinute as u32, st.wSecond as u32)
+}
+
 /// Returns days in a given month (Gregorian calendar, leap-year aware).
 pub fn days_in_month(year: i32, month: u32) -> u32 {
     match month {
@@ -519,6 +525,47 @@ pub fn send_ctrl_key(key: u8) {
         },
     };
     let inputs = [make(ctrl, false), make(vk, false), make(vk, true), make(ctrl, true)];
+    unsafe {
+        let _ = SendInput(&inputs, size_of::<INPUT>() as i32);
+    }
+}
+
+pub fn send_vk(vk_code: u16) {
+    let vk = VIRTUAL_KEY(vk_code);
+    let make = |k: VIRTUAL_KEY, up: bool| INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT {
+                wVk: k,
+                wScan: 0,
+                dwFlags: if up { KEYEVENTF_KEYUP } else { Default::default() },
+                time: 0,
+                dwExtraInfo: 0,
+            },
+        },
+    };
+    let inputs = [make(vk, false), make(vk, true)];
+    unsafe {
+        let _ = SendInput(&inputs, size_of::<INPUT>() as i32);
+    }
+}
+
+pub fn send_alt_tab() {
+    let alt = VIRTUAL_KEY(0x12);
+    let tab = VIRTUAL_KEY(0x09);
+    let make = |k: VIRTUAL_KEY, up: bool| INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT {
+                wVk: k,
+                wScan: 0,
+                dwFlags: if up { KEYEVENTF_KEYUP } else { Default::default() },
+                time: 0,
+                dwExtraInfo: 0,
+            },
+        },
+    };
+    let inputs = [make(alt, false), make(tab, false), make(tab, true), make(alt, true)];
     unsafe {
         let _ = SendInput(&inputs, size_of::<INPUT>() as i32);
     }

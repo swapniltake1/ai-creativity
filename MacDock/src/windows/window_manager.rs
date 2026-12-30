@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 use windows::core::PWSTR;
-use windows::Win32::Foundation::{BOOL, CloseHandle, HWND, LPARAM, WPARAM};
+use windows::Win32::Foundation::{BOOL, CloseHandle, HWND, LPARAM, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
 use windows::Win32::System::Threading::{
     AttachThreadInput, GetCurrentThreadId, OpenProcess, QueryFullProcessImageNameW,
@@ -9,10 +9,10 @@ use windows::Win32::System::Threading::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     BringWindowToTop, EnumWindows, GetClassNameW, GetForegroundWindow, GetWindow,
-    GetWindowLongPtrW, GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId,
-    IsIconic, IsWindowVisible, IsZoomed, PostMessageW, SetForegroundWindow, ShowWindow,
-    GWL_EXSTYLE, GW_OWNER, SW_MINIMIZE, SW_RESTORE, SW_SHOW, WM_CLOSE, WS_EX_APPWINDOW,
-    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    GetWindowLongPtrW, GetWindowRect, GetWindowTextLengthW, GetWindowTextW,
+    GetWindowThreadProcessId, IsIconic, IsWindowVisible, IsZoomed, PostMessageW,
+    SetForegroundWindow, ShowWindow, GWL_EXSTYLE, GW_OWNER, SW_MAXIMIZE, SW_MINIMIZE,
+    SW_RESTORE, SW_SHOW, WM_CLOSE, WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
 };
 
 use crate::models::application::normalize_app_id;
@@ -29,6 +29,12 @@ const IGNORED_CLASSES: &[&str] = &[
     "EdgeUiInputTopWndClass",
     "EdgeUiInputWndClass",
     "MacDockShelfWindow",
+    "MacDockSecondaryShelfWindow",
+    "MacDockMenuBarWindow",
+    "MacDockMacPopoverWindow",
+    "MacDockDownloadsWindow",
+    "MacDockPreviewWindow",
+    "MacDockLaunchpadWindow",
     "MacDockSettingsWindow",
 ];
 
@@ -374,5 +380,92 @@ fn clean_title(title: &str) -> String {
         app.trim().to_string()
     } else {
         trimmed.chars().take(32).collect()
+    }
+}
+
+/// Returns `true` if the current foreground window is a true full-screen window
+/// (video player, F11 browser, game, slideshow) covering the given monitor bounds.
+/// Desktop/Explorer shell windows and MacDock's own windows are excluded.
+pub fn is_foreground_fullscreen(mon_left: i32, mon_top: i32, mon_right: i32, mon_bottom: i32) -> bool {
+    unsafe {
+        let fg = GetForegroundWindow();
+        if fg.0.is_null() {
+            return false;
+        }
+        let mut pid: u32 = 0;
+        GetWindowThreadProcessId(fg, Some(&mut pid));
+        if pid == 0 || pid == std::process::id() {
+            return false;
+        }
+        let cls = get_window_class(fg);
+        if matches!(
+            cls.as_str(),
+            "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd"
+                | "Windows.UI.Core.CoreWindow" | "DV2ControlHost"
+        ) {
+            return false;
+        }
+        let mut r = RECT::default();
+        if GetWindowRect(fg, &mut r).is_err() {
+            return false;
+        }
+        // Tolerate 2px rounding on borderless full-screen windows.
+        r.left <= mon_left + 2
+            && r.top <= mon_top + 2
+            && r.right >= mon_right - 2
+            && r.bottom >= mon_bottom - 2
+    }
+}
+
+/// Returns `true` if the window's center point lies inside the specified monitor rect.
+pub fn window_on_monitor(hwnd_raw: isize, mon_left: i32, mon_top: i32, mon_right: i32, mon_bottom: i32) -> bool {
+    if hwnd_raw == 0 {
+        return false;
+    }
+    unsafe {
+        let hwnd = HWND(hwnd_raw as *mut _);
+        let mut r = RECT::default();
+        if GetWindowRect(hwnd, &mut r).is_err() {
+            return false;
+        }
+        let cx = (r.left + r.right) / 2;
+        let cy = (r.top + r.bottom) / 2;
+        cx >= mon_left && cx < mon_right && cy >= mon_top && cy < mon_bottom
+    }
+}
+
+/// Minimizes the current foreground window (excluding desktop/shell/MacDock).
+pub fn minimize_foreground_window() {
+    unsafe {
+        let fg = GetForegroundWindow();
+        if fg.0.is_null() {
+            return;
+        }
+        let mut pid: u32 = 0;
+        GetWindowThreadProcessId(fg, Some(&mut pid));
+        if pid == 0 || pid == std::process::id() {
+            return;
+        }
+        let _ = ShowWindow(fg, SW_MINIMIZE);
+    }
+}
+
+/// Toggles maximize/restore on the current foreground window.
+pub fn toggle_maximize_foreground_window() {
+    unsafe {
+        let fg = GetForegroundWindow();
+        if fg.0.is_null() {
+            return;
+        }
+        let mut pid: u32 = 0;
+        GetWindowThreadProcessId(fg, Some(&mut pid));
+        if pid == 0 || pid == std::process::id() {
+            return;
+        }
+        if IsZoomed(fg).as_bool() {
+            let _ = ShowWindow(fg, SW_RESTORE);
+        } else {
+            let _ = ShowWindow(fg, SW_MAXIMIZE);
+        }
     }
 }

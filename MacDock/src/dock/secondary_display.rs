@@ -33,8 +33,8 @@ struct SecondaryMeta {
     tracking_leave: bool,
 }
 
-/// Mirrored floating Dock + Top Menu Bar attached to a secondary monitor
-/// when `MonitorTarget::All` is enabled.
+/// Mirrored floating Dock attached to a secondary monitor
+/// when `MonitorTarget::All` is enabled (Top Menu Bar stays on primary only).
 pub struct ExtraDisplay {
     pub monitor: MonitorInfo,
     pub hwnd: HWND,
@@ -44,6 +44,7 @@ pub struct ExtraDisplay {
     pub interaction: DockInteractionState,
     pub appbar: DockAppBar,
     pub menu_bar: Option<MacMenuBar>,
+    pub fullscreen_hidden: bool,
 }
 
 impl ExtraDisplay {
@@ -110,6 +111,7 @@ impl ExtraDisplay {
                 interaction: DockInteractionState::new(),
                 appbar,
                 menu_bar: None,
+                fullscreen_hidden: false,
             };
             disp.sync_bars_and_visibility(cfg, items, &SystemStatus::capture(), "Finder");
             Some(disp)
@@ -132,7 +134,7 @@ impl ExtraDisplay {
         status: &SystemStatus,
         active_app_name: &str,
     ) {
-        let show_dock = cfg.visible;
+        let show_dock = cfg.visible && !self.fullscreen_hidden;
         unsafe {
             let _ = ShowWindow(self.hwnd, if show_dock { SW_SHOWNA } else { SW_HIDE });
         }
@@ -143,7 +145,7 @@ impl ExtraDisplay {
         }
         let _ = active_app_name;
 
-        let wants_bottom_bar = cfg.visible
+        let wants_bottom_bar = show_dock
             && !cfg.auto_hide
             && cfg.taskbar_mode == TaskbarMode::HideNative
             && cfg.position == DockPosition::Bottom;
@@ -174,7 +176,7 @@ impl ExtraDisplay {
     }
 
     pub fn render(&mut self, cfg: &DockConfig, items: &[DockItem], status: &SystemStatus) {
-        if !cfg.visible {
+        if !cfg.visible || self.fullscreen_hidden {
             return;
         }
         let ids: Vec<String> = items.iter().map(|i| i.id.clone()).collect();

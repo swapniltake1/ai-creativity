@@ -101,6 +101,10 @@ enum HitAction {
     ToggleIndicators,
     ToggleShowRunning,
     ToggleRecycleBin,
+    ToggleDownloads,
+    ToggleWindowPreviews,
+    ToggleSmartFullscreen,
+    ToggleSecondaryFilter,
     ToggleAutoHide,
     ToggleStatusTray,
     ToggleMagnification,
@@ -565,6 +569,22 @@ fn handle_hit(hwnd: HWND, state: &mut SettingsState, action: HitAction) {
             let mut cfg = state.config.lock().unwrap();
             cfg.show_recycle_bin = !cfg.show_recycle_bin;
         }
+        HitAction::ToggleDownloads => {
+            let mut cfg = state.config.lock().unwrap();
+            cfg.show_downloads_stack = !cfg.show_downloads_stack;
+        }
+        HitAction::ToggleWindowPreviews => {
+            let mut cfg = state.config.lock().unwrap();
+            cfg.show_window_previews = !cfg.show_window_previews;
+        }
+        HitAction::ToggleSmartFullscreen => {
+            let mut cfg = state.config.lock().unwrap();
+            cfg.smart_fullscreen_hide = !cfg.smart_fullscreen_hide;
+        }
+        HitAction::ToggleSecondaryFilter => {
+            let mut cfg = state.config.lock().unwrap();
+            cfg.secondary_monitor_filter = !cfg.secondary_monitor_filter;
+        }
         HitAction::ToggleAutoHide => {
             let mut cfg = state.config.lock().unwrap();
             cfg.auto_hide = !cfg.auto_hide;
@@ -860,18 +880,42 @@ unsafe fn paint_settings(hwnd: HWND, state: &mut SettingsState) {
 
             draw_section_label(&ctx, "INTERACTION", cx, &mut y, cw);
             let card2_top = y;
-            fill_card(&ctx, rect(cx, card2_top, cx + cw, card2_top + 44.0 * 6.0));
             let rows = [
                 ("Click active app to minimize", cfg.click_active_to_minimize, HitAction::ToggleClickMinimize),
-                ("Bounce icon on launch", cfg.bounce_on_launch, HitAction::ToggleBounce),
+                ("Bounce icon while launching", cfg.bounce_on_launch, HitAction::ToggleBounce),
                 ("Show running indicator dots", cfg.show_running_indicators, HitAction::ToggleIndicators),
                 ("Show unpinned running apps", cfg.show_running_apps, HitAction::ToggleShowRunning),
+                ("Live window preview thumbnails on hover", cfg.show_window_previews, HitAction::ToggleWindowPreviews),
                 ("Show hover tooltips", cfg.show_tooltips, HitAction::ToggleTooltips),
+                ("Show Downloads Stack next to Recycle Bin", cfg.show_downloads_stack, HitAction::ToggleDownloads),
                 ("Show Recycle Bin on Dock", cfg.show_recycle_bin, HitAction::ToggleRecycleBin),
             ];
+            let rh = 38.0;
+            fill_card(&ctx, rect(cx, card2_top, cx + cw, card2_top + rh * rows.len() as f32));
+            let total_rows = rows.len();
             for (idx, (lbl, val, act)) in rows.into_iter().enumerate() {
-                draw_toggle_row(&ctx, &mut state.hits, cx, y, cw, lbl, val, act, idx < 5);
-                y += 44.0;
+                if let Some(fmt) = ctx.fmt_body {
+                    draw_text(&rt, lbl, rect(cx + 16.0, y, cx + cw - 72.0, y + rh), fmt, ctx.text_primary);
+                }
+                let sw = rect(cx + cw - 58.0, y + 7.5, cx + cw - 16.0, y + 30.5);
+                let track_col = if val {
+                    ctx.accent
+                } else if ctx.is_dark {
+                    col(0.32, 0.33, 0.37, 1.0)
+                } else {
+                    col(0.80, 0.81, 0.84, 1.0)
+                };
+                fill_rr(&rt, sw, 11.5, track_col);
+                let knob_x = if val { sw.right - 20.5 } else { sw.left + 2.5 };
+                fill_rr(&rt, rect(knob_x, sw.top + 2.5, knob_x + 18.0, sw.bottom - 2.5), 9.0, col(1.0, 1.0, 1.0, 1.0));
+                state.hits.push(HitRegion {
+                    rect: rect(cx, y, cx + cw, y + rh),
+                    action: act,
+                });
+                if idx + 1 < total_rows {
+                    draw_divider(&ctx, cx + 16.0, cx + cw - 16.0, y + rh);
+                }
+                y += rh;
             }
         }
         Tab::Appearance => {
@@ -915,9 +959,11 @@ unsafe fn paint_settings(hwnd: HWND, state: &mut SettingsState) {
             );
         }
         Tab::Taskbar => {
-            draw_section_label(&ctx, "AUTO-HIDE & STATUS PILL", cx, &mut y, cw);
-            fill_card(&ctx, rect(cx, y, cx + cw, y + 88.0));
+            draw_section_label(&ctx, "AUTO-HIDE & FULL-SCREEN", cx, &mut y, cw);
+            fill_card(&ctx, rect(cx, y, cx + cw, y + 132.0));
             draw_toggle_row(&ctx, &mut state.hits, cx, y, cw, "Automatically hide and show the Dock", cfg.auto_hide, HitAction::ToggleAutoHide, true);
+            y += 44.0;
+            draw_toggle_row(&ctx, &mut state.hits, cx, y, cw, "Smart auto-hide in full-screen apps, videos & games", cfg.smart_fullscreen_hide, HitAction::ToggleSmartFullscreen, true);
             y += 44.0;
             draw_toggle_row(&ctx, &mut state.hits, cx, y, cw, "Show Wi-Fi, Volume, Battery & Clock pill in Mode B", cfg.show_status_tray, HitAction::ToggleStatusTray, false);
             y += 60.0;
@@ -1011,7 +1057,7 @@ unsafe fn paint_settings(hwnd: HWND, state: &mut SettingsState) {
             fill_card(&ctx, rect(cx, y, cx + cw, y + rows as f32 * 48.0));
             draw_radio_row(
                 &ctx, &mut state.hits, cx, y, cw,
-                "All Monitors (Show Menu Bar & Dock on every display)",
+                "All Monitors (Mirror Dock on all; Menu Bar on Primary only)",
                 matches!(cfg.monitor, MonitorTarget::All),
                 HitAction::SetMonitor(MonitorTarget::All),
                 true,
@@ -1042,12 +1088,22 @@ unsafe fn paint_settings(hwnd: HWND, state: &mut SettingsState) {
                 );
                 y += 48.0;
             }
+            y += 20.0;
+            draw_section_label(&ctx, "SECONDARY MONITOR BEHAVIOR", cx, &mut y, cw);
+            fill_card(&ctx, rect(cx, y, cx + cw, y + 44.0));
+            draw_toggle_row(
+                &ctx, &mut state.hits, cx, y, cw,
+                "On secondary displays, only show apps open on that monitor",
+                cfg.secondary_monitor_filter,
+                HitAction::ToggleSecondaryFilter,
+                false,
+            );
         }
         Tab::About => {
             draw_section_label(&ctx, "MACDOCK FOR WINDOWS 11", cx, &mut y, cw);
             fill_card(&ctx, rect(cx, y, cx + cw, y + 122.0));
             if let Some(fmt) = ctx.fmt_body {
-                draw_text(&rt, "MacDock v2.1.0 (Native Rust + Direct2D + Win32 API)", rect(cx + 16.0, y + 10.0, cx + cw - 16.0, y + 36.0), fmt, text_primary);
+                draw_text(&rt, "MacDock v2.2.0 (Native Rust + Direct2D + Win32 API)", rect(cx + 16.0, y + 10.0, cx + cw - 16.0, y + 36.0), fmt, text_primary);
             }
             if let Some(fmt) = ctx.fmt_small {
                 let startup_status = if startup_manager::is_startup_enabled() { "Enabled" } else { "Disabled" };

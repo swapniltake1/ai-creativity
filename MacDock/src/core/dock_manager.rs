@@ -37,12 +37,51 @@ pub fn build_dock_items(config: &DockConfig, running_apps: &[RunningApp]) -> Vec
         }
     }
 
-    // 3. Recycle Bin special item after the second separator.
+    // 3. Downloads Stack & Recycle Bin special items after the second separator.
+    if config.show_downloads_stack {
+        items.push(DockItem::downloads());
+    }
     if config.show_recycle_bin {
         items.push(DockItem::trash());
     }
 
     items
+}
+
+/// Builds Dock items filtered to only show running windows residing on `monitor_bounds`
+/// (pinned items remain visible, with their running dots reflecting windows on that monitor).
+pub fn build_dock_items_for_monitor(
+    config: &DockConfig,
+    running_apps: &[RunningApp],
+    mon_left: i32,
+    mon_top: i32,
+    mon_right: i32,
+    mon_bottom: i32,
+) -> Vec<DockItem> {
+    let filtered: Vec<RunningApp> = running_apps
+        .iter()
+        .filter_map(|app| {
+            let wins: Vec<_> = app
+                .windows
+                .iter()
+                .filter(|w| {
+                    crate::windows::window_manager::window_on_monitor(
+                        w.hwnd, mon_left, mon_top, mon_right, mon_bottom,
+                    )
+                })
+                .cloned()
+                .collect();
+            if wins.is_empty() {
+                None
+            } else {
+                let mut cloned = app.clone();
+                cloned.is_active = wins.iter().any(|w| w.is_foreground);
+                cloned.windows = wins;
+                Some(cloned)
+            }
+        })
+        .collect();
+    build_dock_items(config, &filtered)
 }
 
 fn apps_match(pinned_id: &str, pinned_name: &str, run: &RunningApp) -> bool {
@@ -81,7 +120,7 @@ fn apps_match(pinned_id: &str, pinned_name: &str, run: &RunningApp) -> bool {
 
 /// Pins a running item into `config.pinned_apps` if not already pinned.
 pub fn pin_item(config: &mut DockConfig, item: &DockItem) -> bool {
-    if item.is_trash || item.target.is_empty() {
+    if item.is_trash || item.is_downloads || item.target.is_empty() {
         return false;
     }
     let id = normalize_app_id(&item.target);

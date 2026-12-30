@@ -20,24 +20,28 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WS_EX_TOPMOST, WS_POPUP,
 };
 
-use crate::core::dock_manager::{build_dock_items, pin_item, reorder_pinned, unpin_item};
+use crate::core::dock_manager::{
+    build_dock_items, build_dock_items_for_monitor, pin_item, reorder_pinned, unpin_item,
+};
 use crate::core::settings;
 use crate::dock::animation::DockAnimator;
 use crate::dock::control_center::{
     MacPopover, PopoverKind, POP_CMD_OPEN_SETTINGS, POP_CMD_RESTORE_TASKBAR, POP_CMD_TOGGLE_THEME,
     WM_MACDOCK_POPOVER_CMD,
 };
+use crate::dock::downloads_stack::DownloadsStack;
 use crate::dock::interactions::DockInteractionState;
 use crate::dock::launchpad::MacLaunchpad;
 use crate::dock::magnification::{
-    compute_layout, hit_test_bar_zone, hit_test_icon, BarAction, DockLayout,
+    apply_drag_preview, compute_layout, hit_test_bar_zone, hit_test_icon, BarAction, DockLayout,
 };
 use crate::dock::menu_bar::{
     MacMenuBar, MB_CMD_OPEN_BATTERY, MB_CMD_OPEN_CALENDAR, MB_CMD_OPEN_CC, MB_CMD_OPEN_SPOTLIGHT,
     MB_CMD_OPEN_WIFI, MB_CMD_QUIT, MB_CMD_REPAINT, MB_CMD_RESTORE_TASKBAR, MB_CMD_SETTINGS,
     MB_CMD_TOGGLE_THEME, WM_MACDOCK_MENUBAR_APPBAR, WM_MACDOCK_MENUBAR_CMD,
 };
-use crate::dock::renderer::DockRenderer;
+use crate::dock::renderer::{is_dark_theme, DockRenderer};
+use crate::dock::window_preview::WindowPreviewStrip;
 use crate::dock::secondary_display::{
     ExtraDisplay, WM_MACDOCK_EXTRA_CLICK, WM_MACDOCK_EXTRA_LEAVE, WM_MACDOCK_EXTRA_MOVE,
     WM_MACDOCK_EXTRA_RCLICK,
@@ -155,6 +159,8 @@ struct DockAppState {
     menu_bar: Option<MacMenuBar>,
     popover: Option<MacPopover>,
     launchpad: Option<MacLaunchpad>,
+    downloads_stack: Option<DownloadsStack>,
+    preview_strip: Option<WindowPreviewStrip>,
     extra_displays: Vec<ExtraDisplay>,
     appbar: DockAppBar,
     system_status: SystemStatus,
@@ -168,6 +174,9 @@ struct DockAppState {
     taskbar_created_msg: u32,
     last_recycle_nonempty: bool,
     last_items_signature: u64,
+    primary_fullscreen: bool,
+    last_clock_minute: u32,
+    last_is_dark: bool,
 }
 
 impl DockAppState {
@@ -221,6 +230,8 @@ impl DockAppState {
             menu_bar: None,
             popover: None,
             launchpad: None,
+            downloads_stack: None,
+            preview_strip: None,
             extra_displays: Vec::new(),
             appbar: DockAppBar::new(hwnd),
             system_status: SystemStatus::capture(),
@@ -234,6 +245,73 @@ impl DockAppState {
             taskbar_created_msg: 0,
             last_recycle_nonempty,
             last_items_signature,
+            primary_fullscreen: false,
+            last_clock_minute: system_status::local_hms().1,
+            last_is_dark: is_dark_theme(cfg_snapshot.theme),
+        }
+    }
+
+    fn extra_items_for(&self, extra: &ExtraDisplay, cfg: &DockConfig) -> Vec<DockItem> {
+        if cfg.secondary_monitor_filter {
+            build_dock_items_for_monitor(
+                cfg,
+                &self.running_apps,
+                extra.monitor.bounds.left,
+                extra.monitor.bounds.top,
+                extra.monitor.bounds.right,
+                extra.monitor.bounds.bottom,
+            )
+        } else {
+            self.items.clone()
+        }
+    }
+
+    fn sync_fullscreen_state(&mut self, cfg: &DockConfig) {
+        let want_fs = cfg.smart_fullscreen_hide && cfg.visible;
+        let prim_fs = want_fs
+            && window_manager::is_foreground_fullscreen(
+                self.active_monitor.bounds.left,
+                self.active_monitor.bounds.top,
+                self.active_monitor.bounds.right,
+                self.active_monitor.bounds.bottom,
+            );
+        if prim_fs != self.primary_fullscreen {
+            self.primary_fullscreen = prim_fs;
+            if prim_fs {
+                if let Some(p) = &self.preview_strip {
+                    p.hide();
+                }
+                if let Some(d) = &self.downloads_stack {
+                    d.hide();
+                }
+            }
+            unsafe {
+                let _ = ShowWindow(self.hwnd, if cfg.visible && !prim_fs { SW_SHOWNA } else { SW_HIDE });
+            }
+            if let Some(mb) = &mut self.menu_bar {
+                let show_top = cfg.visible && !prim_fs && cfg.taskbar_mode == TaskbarMode::HideNative;
+                mb.sync_visibility(show_top, &self.active_monitor, cfg);
+            }
+            if !prim_fs {
+                self.render_frame();
+            }
+        }
+
+        let active_name = self
+            .running_apps
+            .iter()
+            .find(|r| r.is_active)
+            .map(|r| r.name.clone())
+            .unwrap_or_else(|| "Finder".to_string());
+        for idx in 0..self.extra_displays.len() {
+            let b = self.extra_displays[idx].monitor.bounds;
+            let ex_fs = want_fs
+                && window_manager::is_foreground_fullscreen(b.left, b.top, b.right, b.bottom);
+            if ex_fs != self.extra_displays[idx].fullscreen_hidden {
+                self.extra_displays[idx].fullscreen_hidden = ex_fs;
+                let items = self.extra_items_for(&self.extra_displays[idx], cfg);
+                self.extra_displays[idx].sync_bars_and_visibility(cfg, &items, &self.system_status, &active_name);
+            }
         }
     }
 
@@ -246,9 +324,19 @@ impl DockAppState {
     fn refresh_running_apps(&mut self) {
         let cfg = self.config.lock().unwrap().clone();
         self.running_apps = window_manager::enumerate_running_apps();
+        self.sync_fullscreen_state(&cfg);
         let new_items = build_dock_items(&cfg, &self.running_apps);
+
+        // Stop continuous launch bounces as soon as the app opens a visible window.
+        let mut stopped_bounce = false;
+        for it in &new_items {
+            if it.is_running && self.animator.stop_bounce(&it.id) {
+                stopped_bounce = true;
+            }
+        }
+
         let sig = compute_items_signature(&new_items);
-        if sig == self.last_items_signature {
+        if sig == self.last_items_signature && !stopped_bounce {
             return;
         }
         self.last_items_signature = sig;
@@ -256,8 +344,9 @@ impl DockAppState {
         self.animator.ensure_count(self.items.len());
         self.sync_active_app_to_menubar(&cfg);
         self.render_frame();
-        for extra in &mut self.extra_displays {
-            extra.render(&cfg, &self.items, &self.system_status);
+        for idx in 0..self.extra_displays.len() {
+            let ex_items = self.extra_items_for(&self.extra_displays[idx], &cfg);
+            self.extra_displays[idx].render(&cfg, &ex_items, &self.system_status);
         }
     }
 
@@ -371,9 +460,10 @@ impl DockAppState {
             .unwrap_or_else(|| "Finder".to_string());
 
         if same_set {
-            for (idx, extra) in self.extra_displays.iter_mut().enumerate() {
-                extra.set_index(idx);
-                extra.sync_bars_and_visibility(cfg, &self.items, &self.system_status, &active_name);
+            for idx in 0..self.extra_displays.len() {
+                let ex_items = self.extra_items_for(&self.extra_displays[idx], cfg);
+                self.extra_displays[idx].set_index(idx);
+                self.extra_displays[idx].sync_bars_and_visibility(cfg, &ex_items, &self.system_status, &active_name);
             }
         } else {
             self.extra_displays.clear();
@@ -382,8 +472,9 @@ impl DockAppState {
                     self.extra_displays.push(disp);
                 }
             }
-            for extra in &mut self.extra_displays {
-                extra.sync_bars_and_visibility(cfg, &self.items, &self.system_status, &active_name);
+            for idx in 0..self.extra_displays.len() {
+                let ex_items = self.extra_items_for(&self.extra_displays[idx], cfg);
+                self.extra_displays[idx].sync_bars_and_visibility(cfg, &ex_items, &self.system_status, &active_name);
             }
         }
     }
@@ -464,6 +555,23 @@ impl DockAppState {
             screen_w_dip,
             screen_h_dip,
         );
+
+        // Apply live smooth drag-to-reorder icon displacement while dragging a pinned item.
+        if self.interaction.drag_started {
+            if let Some(src) = self.interaction.drag_source_index {
+                let pinned_count = cfg.pinned_apps.len();
+                if src < pinned_count {
+                    let dst = hit_test_icon(&self.layout, self.interaction.pointer_x, self.interaction.pointer_y)
+                        .unwrap_or(src)
+                        .min(pinned_count.saturating_sub(1));
+                    let delta = match cfg.position {
+                        DockPosition::Bottom => self.interaction.pointer_x - self.interaction.drag_down_pos.0,
+                        DockPosition::Left | DockPosition::Right => self.interaction.pointer_y - self.interaction.drag_down_pos.1,
+                    };
+                    apply_drag_preview(&mut self.layout, src, dst, cfg.position, cfg.icon_size, delta);
+                }
+            }
+        }
 
         let (win_x, win_y) = self.compute_window_origin(&cfg, scale_f);
         let dpi = self.active_monitor.dpi_x;
@@ -552,6 +660,25 @@ impl DockAppState {
             return;
         }
 
+        if item.is_downloads {
+            let scale = self.active_monitor.scale_factor();
+            let (win_x, win_y) = self.compute_window_origin(&cfg, scale);
+            let slot_cx_dip = self.layout.slots.get(idx).map(|s| s.x + s.size * 0.5).unwrap_or(self.layout.surface_width * 0.5);
+            let anchor_cx = win_x + (slot_cx_dip * scale) as i32;
+            let anchor_top = win_y + (self.layout.capsule_y * scale) as i32;
+            if let Some(dl) = &self.downloads_stack {
+                dl.toggle(anchor_cx, anchor_top, &self.active_monitor, &cfg);
+            } else {
+                let dir = dirs::download_dir().unwrap_or_default();
+                let _ = shortcut_resolver::launch_target(&dir.to_string_lossy(), "");
+            }
+            if cfg.bounce_on_launch {
+                self.animator.trigger_bounce(&item.id);
+                self.start_animation();
+            }
+            return;
+        }
+
         if item.is_trash {
             let _ = shortcut_resolver::launch_target("shell:RecycleBinFolder", "");
             if cfg.bounce_on_launch {
@@ -562,6 +689,9 @@ impl DockAppState {
         }
 
         if let Some(hwnd_val) = item.primary_hwnd() {
+            if let Some(prev) = &self.preview_strip {
+                prev.hide();
+            }
             window_manager::toggle_or_activate_window(
                 hwnd_val,
                 item.is_active,
@@ -571,7 +701,7 @@ impl DockAppState {
             if shortcut_resolver::launch_target(&item.target, &item.arguments).is_ok()
                 && cfg.bounce_on_launch
             {
-                self.animator.trigger_bounce(&item.id);
+                self.animator.trigger_launch_bounce(&item.id, 5.0);
                 self.start_animation();
             }
         }
@@ -813,6 +943,8 @@ pub fn run(open_settings_on_start: bool, is_startup_launch: bool) -> i32 {
         state.menu_bar = MacMenuBar::new(hwnd);
         state.popover = MacPopover::new(hwnd);
         state.launchpad = MacLaunchpad::new();
+        state.downloads_stack = DownloadsStack::new();
+        state.preview_strip = WindowPreviewStrip::new();
         state.sync_menu_bar(&cfg_snap);
         state.status_pill = StatusTrayPill::new(hwnd);
         state.sync_status_pill(&cfg_snap);
@@ -1021,10 +1153,11 @@ unsafe extern "system" fn dock_wndproc(
                     let cfg = state.config.lock().unwrap().clone();
                     let mut still_moving = state.animator.step(cfg.animation_speed);
                     state.render_frame();
-                    for extra in &mut state.extra_displays {
-                        if extra.animator.is_active() {
-                            still_moving |= extra.animator.step(cfg.animation_speed);
-                            extra.render(&cfg, &state.items, &state.system_status);
+                    for idx in 0..state.extra_displays.len() {
+                        if state.extra_displays[idx].animator.is_active() {
+                            still_moving |= state.extra_displays[idx].animator.step(cfg.animation_speed);
+                            let ex_items = state.extra_items_for(&state.extra_displays[idx], &cfg);
+                            state.extra_displays[idx].render(&cfg, &ex_items, &state.system_status);
                         }
                     }
                     if !still_moving {
@@ -1045,21 +1178,26 @@ unsafe extern "system" fn dock_wndproc(
                 }
                 TIMER_STATUS_TICK => {
                     let cfg = state.config.lock().unwrap().clone();
+                    state.sync_fullscreen_state(&cfg);
+                    let cur_dark = is_dark_theme(cfg.theme);
+                    let cur_min = system_status::local_hms().1;
+                    let theme_or_clock_changed = cur_dark != state.last_is_dark || cur_min != state.last_clock_minute;
+                    if theme_or_clock_changed {
+                        state.last_is_dark = cur_dark;
+                        state.last_clock_minute = cur_min;
+                        state.render_frame();
+                        for idx in 0..state.extra_displays.len() {
+                            let ex_items = state.extra_items_for(&state.extra_displays[idx], &cfg);
+                            state.extra_displays[idx].render(&cfg, &ex_items, &state.system_status);
+                        }
+                    }
                     let next = SystemStatus::capture();
-                    if next != state.system_status {
+                    if next != state.system_status || theme_or_clock_changed {
                         state.system_status = next.clone();
                         if let Some(mb) = &mut state.menu_bar {
                             if mb.is_visible() {
                                 mb.set_status(next.clone());
                                 mb.render(&state.active_monitor, &cfg);
-                            }
-                        }
-                        for extra in &mut state.extra_displays {
-                            if let Some(mb) = &mut extra.menu_bar {
-                                if mb.is_visible() {
-                                    mb.set_status(next.clone());
-                                    mb.render(&extra.monitor, &cfg);
-                                }
                             }
                         }
                     }
@@ -1291,6 +1429,31 @@ unsafe extern "system" fn dock_wndproc(
                     .target_scales(&state.items, &state.layout, &cfg);
                 state.animator.set_target_scales(targets);
                 state.start_animation();
+            } else if state.interaction.drag_started {
+                state.render_frame();
+            }
+
+            // Show live DWM window preview thumbnails when hovering an open Dock app icon.
+            if cfg.show_window_previews && !state.interaction.drag_started {
+                if let Some(hidx) = state.interaction.hovered_index {
+                    if let Some(item) = state.items.get(hidx) {
+                        if !item.windows.is_empty() && !item.is_trash && !item.is_downloads {
+                            let (wx, wy) = state.compute_window_origin(&cfg, scale);
+                            let slot_cx = state.layout.slots.get(hidx).map(|s| s.x + s.size * 0.5).unwrap_or(px);
+                            let anchor_cx = wx + (slot_cx * scale) as i32;
+                            let anchor_top = wy + (state.layout.capsule_y * scale) as i32;
+                            if let Some(prev) = &state.preview_strip {
+                                prev.show_for_app(&item.id, &item.windows, anchor_cx, anchor_top, &state.active_monitor, &cfg);
+                            }
+                        } else if let Some(prev) = &state.preview_strip {
+                            prev.hide();
+                        }
+                    }
+                } else if let Some(prev) = &state.preview_strip {
+                    if !prev.is_pointer_inside() {
+                        prev.hide();
+                    }
+                }
             }
             LRESULT(0)
         }
@@ -1301,6 +1464,11 @@ unsafe extern "system" fn dock_wndproc(
             state.animator.reset_targets();
             if state.config.lock().unwrap().auto_hide {
                 state.animator.target_hide = 1.0;
+            }
+            if let Some(prev) = &state.preview_strip {
+                if !prev.is_pointer_inside() {
+                    prev.hide();
+                }
             }
             state.start_animation();
             LRESULT(0)
@@ -1421,11 +1589,16 @@ unsafe extern "system" fn dock_wndproc(
             LRESULT(0)
         }
         WM_SETTINGCHANGE => {
-            // Re-render for system light/dark theme flips or taskbar work-area changes.
+            // Re-render immediately for Windows 11 system light/dark flips or taskbar work-area changes.
             state.refresh_monitors();
             let cfg = state.config.lock().unwrap().clone();
+            state.last_is_dark = is_dark_theme(cfg.theme);
             state.sync_menu_bar(&cfg);
             state.render_frame();
+            for idx in 0..state.extra_displays.len() {
+                let ex_items = state.extra_items_for(&state.extra_displays[idx], &cfg);
+                state.extra_displays[idx].render(&cfg, &ex_items, &state.system_status);
+            }
             state.sync_status_pill(&cfg);
             LRESULT(0)
         }

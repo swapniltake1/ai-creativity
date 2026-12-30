@@ -854,27 +854,48 @@ unsafe fn show_popup(hwnd: HWND, dock_hwnd: HWND, x: i32, y: i32, zone: MenuZone
             let _ = AppendMenuW(menu, MF_STRING, MB_CMD_QUIT, w!("Quit MacDock"));
         }
         MenuZone::File => {
-            let _ = AppendMenuW(menu, MF_STRING, 10, w!("New File Explorer Window"));
-            let _ = AppendMenuW(menu, MF_STRING, 11, w!("Open Settings"));
+            let _ = AppendMenuW(menu, MF_STRING, 13, w!("New Window / Tab (Ctrl+N)"));
+            let _ = AppendMenuW(menu, MF_STRING, 14, w!("Open... (Ctrl+O)"));
+            let _ = AppendMenuW(menu, MF_STRING, 15, w!("Save (Ctrl+S)"));
             let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
+            let _ = AppendMenuW(menu, MF_STRING, 10, w!("New File Explorer Window"));
+            let _ = AppendMenuW(menu, MF_STRING, 11, w!("Open Windows Settings"));
+            let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
+            let _ = AppendMenuW(menu, MF_STRING, 16, w!("Close Tab (Ctrl+W)"));
             let _ = AppendMenuW(menu, MF_STRING, 12, w!("Close Active Window (Alt+F4)"));
         }
         MenuZone::Edit => {
             let _ = AppendMenuW(menu, MF_STRING, 20, w!("Undo (Ctrl+Z)"));
+            let _ = AppendMenuW(menu, MF_STRING, 25, w!("Redo (Ctrl+Y)"));
             let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
             let _ = AppendMenuW(menu, MF_STRING, 21, w!("Cut (Ctrl+X)"));
             let _ = AppendMenuW(menu, MF_STRING, 22, w!("Copy (Ctrl+C)"));
             let _ = AppendMenuW(menu, MF_STRING, 23, w!("Paste (Ctrl+V)"));
             let _ = AppendMenuW(menu, MF_STRING, 24, w!("Select All (Ctrl+A)"));
+            let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
+            let _ = AppendMenuW(menu, MF_STRING, 26, w!("Find (Ctrl+F)"));
         }
         MenuZone::View => {
-            let _ = AppendMenuW(menu, MF_STRING, MB_CMD_SETTINGS, w!("Customize Dock & Appearance..."));
+            let _ = AppendMenuW(menu, MF_STRING, 40, w!("Zoom In (Ctrl++)"));
+            let _ = AppendMenuW(menu, MF_STRING, 41, w!("Zoom Out (Ctrl+-)"));
+            let _ = AppendMenuW(menu, MF_STRING, 42, w!("Actual Size (Ctrl+0)"));
+            let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
+            let _ = AppendMenuW(menu, MF_STRING, 43, w!("Toggle Full Screen (F11)"));
+            let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
             let _ = AppendMenuW(menu, MF_STRING, MB_CMD_TOGGLE_THEME, w!("Toggle Light / Dark Theme"));
+            let _ = AppendMenuW(menu, MF_STRING, MB_CMD_SETTINGS, w!("Customize Dock & Appearance..."));
         }
         MenuZone::Window => {
+            let _ = AppendMenuW(menu, MF_STRING, 33, w!("Minimize Active Window"));
+            let _ = AppendMenuW(menu, MF_STRING, 34, w!("Maximize / Restore"));
+            let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
+            let _ = AppendMenuW(menu, MF_STRING, 35, w!("Tile Window Left (Win+←)"));
+            let _ = AppendMenuW(menu, MF_STRING, 36, w!("Tile Window Right (Win+→)"));
+            let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
+            let _ = AppendMenuW(menu, MF_STRING, 37, w!("Next Window (Alt+Tab)"));
             let _ = AppendMenuW(menu, MF_STRING, 30, w!("Show Desktop (Win+D)"));
             let _ = AppendMenuW(menu, MF_STRING, 31, w!("Task View (Win+Tab)"));
-            let _ = AppendMenuW(menu, MF_STRING, 32, w!("Open Control Center (Win+A)"));
+            let _ = AppendMenuW(menu, MF_STRING, 32, w!("Open Control Center"));
         }
         MenuZone::Help => {
             let _ = AppendMenuW(menu, MF_STRING, MB_CMD_SETTINGS, w!("MacDock Settings..."));
@@ -901,16 +922,31 @@ unsafe fn show_popup(hwnd: HWND, dock_hwnd: HWND, x: i32, y: i32, zone: MenuZone
             let _ = crate::windows::shortcut_resolver::launch_target("ms-settings:", "");
         }
         12 => system_status::send_alt_f4(),
+        13 => system_status::send_ctrl_key(b'N'),
+        14 => system_status::send_ctrl_key(b'O'),
+        15 => system_status::send_ctrl_key(b'S'),
+        16 => system_status::send_ctrl_key(b'W'),
         20 => system_status::send_ctrl_key(b'Z'),
         21 => system_status::send_ctrl_key(b'X'),
         22 => system_status::send_ctrl_key(b'C'),
         23 => system_status::send_ctrl_key(b'V'),
         24 => system_status::send_ctrl_key(b'A'),
+        25 => system_status::send_ctrl_key(b'Y'),
+        26 => system_status::send_ctrl_key(b'F'),
         30 => system_status::send_win_key(b'D'),
         31 => system_status::open_task_view(),
         32 => {
             let _ = PostMessageW(dock_hwnd, WM_MACDOCK_MENUBAR_CMD, WPARAM(MB_CMD_OPEN_CC), LPARAM(0));
         }
+        33 => crate::windows::window_manager::minimize_foreground_window(),
+        34 => crate::windows::window_manager::toggle_maximize_foreground_window(),
+        35 => system_status::send_win_key(0x25), // VK_LEFT
+        36 => system_status::send_win_key(0x27), // VK_RIGHT
+        37 => system_status::send_alt_tab(),
+        40 => system_status::send_ctrl_key(0xBB), // VK_OEM_PLUS
+        41 => system_status::send_ctrl_key(0xBD), // VK_OEM_MINUS
+        42 => system_status::send_ctrl_key(b'0'),
+        43 => system_status::send_vk(0x7A), // VK_F11
         MB_CMD_SETTINGS | MB_CMD_TOGGLE_THEME | MB_CMD_RESTORE_TASKBAR | MB_CMD_QUIT => {
             let _ = PostMessageW(dock_hwnd, WM_MACDOCK_MENUBAR_CMD, WPARAM(cmd), LPARAM(0));
         }

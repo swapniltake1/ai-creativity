@@ -889,6 +889,8 @@ impl DockRenderer {
             let name_lower = item.name.to_ascii_lowercase();
             if target_lower == "macdock:launchpad" {
                 self.draw_launchpad_icon(dst);
+            } else if target_lower == "macdock:downloads" {
+                self.draw_downloads_icon(dst);
             } else if target_lower == "ms-settings:" {
                 self.draw_settings_icon(dst);
             } else if target_lower.ends_with("\\wt.exe") {
@@ -1172,6 +1174,97 @@ impl DockRenderer {
         }
     }
 
+    unsafe fn draw_downloads_icon(&self, dst: D2D_RECT_F) {
+        // Authentic macOS Big Sur / Sequoia blue Downloads folder icon with crisp down-arrow.
+        let sz = (dst.right - dst.left).max(16.0);
+        let left = dst.left + sz * 0.08;
+        let right = dst.right - sz * 0.08;
+        let w = right - left;
+        let top = dst.top + sz * 0.17;
+        let bottom = dst.bottom - sz * 0.12;
+
+        // Back folder tab
+        let tab = D2D1_ROUNDED_RECT {
+            rect: D2D_RECT_F {
+                left,
+                top,
+                right: left + w * 0.44,
+                bottom: top + sz * 0.22,
+            },
+            radiusX: sz * 0.06,
+            radiusY: sz * 0.06,
+        };
+        if let Ok(tb) = self.rt.CreateSolidColorBrush(&color(0.22, 0.56, 0.92, 1.0), None) {
+            self.rt.FillRoundedRectangle(&tab, &tb);
+        }
+        // Back body
+        let back = D2D1_ROUNDED_RECT {
+            rect: D2D_RECT_F {
+                left,
+                top: top + sz * 0.08,
+                right,
+                bottom,
+            },
+            radiusX: sz * 0.09,
+            radiusY: sz * 0.09,
+        };
+        if let Ok(bb) = self.rt.CreateSolidColorBrush(&color(0.18, 0.50, 0.86, 1.0), None) {
+            self.rt.FillRoundedRectangle(&back, &bb);
+        }
+        // Front sky-blue folder sheet
+        let front = D2D1_ROUNDED_RECT {
+            rect: D2D_RECT_F {
+                left,
+                top: top + sz * 0.18,
+                right,
+                bottom,
+            },
+            radiusX: sz * 0.09,
+            radiusY: sz * 0.09,
+        };
+        if let Ok(fb) = self.rt.CreateSolidColorBrush(&color(0.42, 0.75, 0.98, 1.0), None) {
+            self.rt.FillRoundedRectangle(&front, &fb);
+        }
+        // Subtle glossy top rim on front sheet
+        if let Ok(hb) = self.rt.CreateSolidColorBrush(&color(1.0, 1.0, 1.0, 0.35), None) {
+            self.rt.DrawLine(
+                D2D_POINT_2F { x: left + sz * 0.07, y: top + sz * 0.19 },
+                D2D_POINT_2F { x: right - sz * 0.07, y: top + sz * 0.19 },
+                &hb,
+                1.0,
+                None,
+            );
+        }
+        // Engraved down-arrow glyph
+        let cx = (left + right) * 0.5;
+        let cy = (top + sz * 0.18 + bottom) * 0.5;
+        let ar = w * 0.18;
+        let sw = (sz * 0.065).max(1.8);
+        if let Ok(ab) = self.rt.CreateSolidColorBrush(&color(0.10, 0.36, 0.68, 0.88), None) {
+            self.rt.DrawLine(
+                D2D_POINT_2F { x: cx, y: cy - ar * 0.95 },
+                D2D_POINT_2F { x: cx, y: cy + ar * 0.65 },
+                &ab,
+                sw,
+                None,
+            );
+            self.rt.DrawLine(
+                D2D_POINT_2F { x: cx - ar * 0.72, y: cy + ar * 0.05 },
+                D2D_POINT_2F { x: cx, y: cy + ar * 0.78 },
+                &ab,
+                sw,
+                None,
+            );
+            self.rt.DrawLine(
+                D2D_POINT_2F { x: cx + ar * 0.72, y: cy + ar * 0.05 },
+                D2D_POINT_2F { x: cx, y: cy + ar * 0.78 },
+                &ab,
+                sw,
+                None,
+            );
+        }
+    }
+
     unsafe fn draw_clock_icon(&self, dst: D2D_RECT_F) {
         let (sq, w) = self.draw_squircle_bg(dst, color(0.14, 0.15, 0.18, 1.0), color(0.08, 0.09, 0.11, 1.0), 0.22);
         let cx = (sq.left + sq.right) * 0.5;
@@ -1184,14 +1277,55 @@ impl DockRenderer {
                 radiusY: rad,
             }, &wb);
         }
-        // Hour & minute hands (10:10 iconic Apple pose)
+        // Subtle 12/3/6/9 dial ticks
+        if let Ok(tb) = self.rt.CreateSolidColorBrush(&color(0.45, 0.47, 0.52, 0.8), None) {
+            for k in 0..4 {
+                let ang = k as f32 * std::f32::consts::FRAC_PI_2;
+                let (sa, ca) = ang.sin_cos();
+                self.rt.DrawLine(
+                    D2D_POINT_2F { x: cx + ca * rad * 0.74, y: cy + sa * rad * 0.74 },
+                    D2D_POINT_2F { x: cx + ca * rad * 0.90, y: cy + sa * rad * 0.90 },
+                    &tb,
+                    (w * 0.025).max(0.8),
+                    None,
+                );
+            }
+        }
+        // Live real-time hour, minute, and second hands from local system clock!
+        let (hr24, min, sec) = crate::windows::system_status::local_hms();
+        let hr_f = (hr24 % 12) as f32 + (min as f32) / 60.0;
+        let min_f = min as f32 + (sec as f32) / 60.0;
+        let sec_f = sec as f32;
+        let pi2 = std::f32::consts::TAU;
+        let hr_ang = (hr_f / 12.0) * pi2 - std::f32::consts::FRAC_PI_2;
+        let min_ang = (min_f / 60.0) * pi2 - std::f32::consts::FRAC_PI_2;
+        let sec_ang = (sec_f / 60.0) * pi2 - std::f32::consts::FRAC_PI_2;
+
         if let Ok(kb) = self.rt.CreateSolidColorBrush(&color(0.10, 0.11, 0.14, 1.0), None) {
             let sw = (w * 0.052).max(1.4);
-            self.rt.DrawLine(D2D_POINT_2F { x: cx, y: cy }, D2D_POINT_2F { x: cx - rad * 0.48, y: cy - rad * 0.30 }, &kb, sw, None);
-            self.rt.DrawLine(D2D_POINT_2F { x: cx, y: cy }, D2D_POINT_2F { x: cx + rad * 0.58, y: cy - rad * 0.44 }, &kb, (sw * 0.85).max(1.2), None);
+            self.rt.DrawLine(
+                D2D_POINT_2F { x: cx, y: cy },
+                D2D_POINT_2F { x: cx + hr_ang.cos() * rad * 0.50, y: cy + hr_ang.sin() * rad * 0.50 },
+                &kb,
+                sw,
+                None,
+            );
+            self.rt.DrawLine(
+                D2D_POINT_2F { x: cx, y: cy },
+                D2D_POINT_2F { x: cx + min_ang.cos() * rad * 0.74, y: cy + min_ang.sin() * rad * 0.74 },
+                &kb,
+                (sw * 0.80).max(1.2),
+                None,
+            );
         }
         if let Ok(ob) = self.rt.CreateSolidColorBrush(&color(0.98, 0.54, 0.14, 1.0), None) {
-            self.rt.DrawLine(D2D_POINT_2F { x: cx, y: cy }, D2D_POINT_2F { x: cx, y: cy + rad * 0.72 }, &ob, (w * 0.028).max(1.0), None);
+            self.rt.DrawLine(
+                D2D_POINT_2F { x: cx, y: cy },
+                D2D_POINT_2F { x: cx + sec_ang.cos() * rad * 0.80, y: cy + sec_ang.sin() * rad * 0.80 },
+                &ob,
+                (w * 0.026).max(0.9),
+                None,
+            );
             self.rt.FillEllipse(&windows::Win32::Graphics::Direct2D::D2D1_ELLIPSE {
                 point: D2D_POINT_2F { x: cx, y: cy },
                 radiusX: w * 0.045,

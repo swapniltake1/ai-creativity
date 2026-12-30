@@ -128,8 +128,10 @@ pub fn resting_centers(items: &[DockItem], icon_size: f32) -> (Vec<f32>, Vec<usi
     for (i, item) in items.iter().enumerate() {
         if i > 0 {
             let prev = &items[i - 1];
-            let needs_sep = (prev.is_pinned && !item.is_pinned && !item.is_trash)
-                || (!prev.is_trash && item.is_trash);
+            let prev_special = prev.is_trash || prev.is_downloads;
+            let cur_special = item.is_trash || item.is_downloads;
+            let needs_sep = (prev.is_pinned && !item.is_pinned && !cur_special)
+                || (!prev_special && cur_special);
             if needs_sep {
                 sep_after_indices.push(i - 1);
                 pos += sep_space;
@@ -190,8 +192,10 @@ pub fn compute_layout(
     for (i, item) in items.iter().enumerate() {
         if i > 0 {
             let prev = &items[i - 1];
-            let needs_sep = (prev.is_pinned && !item.is_pinned && !item.is_trash)
-                || (!prev.is_trash && item.is_trash);
+            let prev_special = prev.is_trash || prev.is_downloads;
+            let cur_special = item.is_trash || item.is_downloads;
+            let needs_sep = (prev.is_pinned && !item.is_pinned && !cur_special)
+                || (!prev_special && cur_special);
             if needs_sep {
                 sep_before[i] = true;
                 resting_span += sep_space;
@@ -414,6 +418,37 @@ pub fn is_inside_hover_zone(layout: &DockLayout, position: DockPosition, px: f32
                 && px <= layout.capsule_x + layout.capsule_w + 12.0
                 && py >= layout.capsule_y - pad
                 && py <= layout.capsule_y + layout.capsule_h + pad
+        }
+    }
+}
+
+/// Applies smooth drag-to-reorder displacement so neighboring pinned icons part
+/// visually while the user drags a pinned icon toward `dst_idx`.
+pub fn apply_drag_preview(
+    layout: &mut DockLayout,
+    src_idx: usize,
+    dst_idx: usize,
+    position: DockPosition,
+    icon_size: f32,
+    drag_delta_main: f32,
+) {
+    let shift = icon_size + icon_spacing(icon_size);
+    for slot in &mut layout.slots {
+        let offset = if slot.item_index == src_idx {
+            drag_delta_main.clamp(-shift * 8.0, shift * 8.0)
+        } else if src_idx < dst_idx && slot.item_index > src_idx && slot.item_index <= dst_idx {
+            -shift
+        } else if src_idx > dst_idx && slot.item_index >= dst_idx && slot.item_index < src_idx {
+            shift
+        } else {
+            0.0
+        };
+        if offset != 0.0 {
+            match position {
+                DockPosition::Bottom => slot.x += offset,
+                DockPosition::Left | DockPosition::Right => slot.y += offset,
+            }
+            slot.center_main += offset;
         }
     }
 }

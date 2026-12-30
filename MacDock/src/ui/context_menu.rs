@@ -54,7 +54,10 @@ pub fn show_item_menu(hwnd: HWND, item: Option<&DockItem>) -> ContextAction {
                 let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
             }
 
-            if !app.is_trash {
+            if app.is_downloads {
+                let _ = AppendMenuW(menu, MF_STRING, CMD_OPEN, w!("Show Recent Downloads"));
+                let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
+            } else if !app.is_trash {
                 let open_label = if app.is_running { w!("Show / Activate") } else { w!("Open") };
                 let _ = AppendMenuW(menu, MF_STRING, CMD_OPEN, open_label);
                 let _ = AppendMenuW(menu, MF_STRING, CMD_NEW_WINDOW, w!("New Window"));

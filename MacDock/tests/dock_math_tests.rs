@@ -63,6 +63,7 @@ fn layout_and_hit_testing_bottom_left_right() {
             PinnedApp::new("Explorer", r"C:\Windows\explorer.exe"),
             PinnedApp::new("Notepad", r"C:\Windows\System32\notepad.exe"),
         ],
+        show_downloads_stack: false,
         show_recycle_bin: true,
         ..Default::default()
     };
@@ -90,6 +91,7 @@ fn deduplicates_pinned_and_running_apps_and_multi_window() {
     let cfg = DockConfig {
         pinned_apps: vec![PinnedApp::new("Notepad", r"C:\Windows\System32\notepad.exe")],
         show_running_apps: true,
+        show_downloads_stack: false,
         show_recycle_bin: false,
         ..Default::default()
     };
@@ -173,4 +175,53 @@ fn config_atomic_persistence_and_sanitization() {
     assert_eq!(loaded.position, DockPosition::Left);
     assert!(loaded.launch_at_startup);
     assert_eq!(loaded.pinned_apps.len(), 1);
+}
+
+#[test]
+fn downloads_stack_shares_right_group_with_single_separator() {
+    let cfg = DockConfig {
+        pinned_apps: vec![PinnedApp::new("Explorer", r"C:\Windows\explorer.exe")],
+        show_downloads_stack: true,
+        show_recycle_bin: true,
+        ..Default::default()
+    };
+    let items = build_dock_items(&cfg, &[]);
+    assert_eq!(items.len(), 3);
+    assert!(items[1].is_downloads);
+    assert!(items[2].is_trash);
+
+    let layout = compute_layout(&items, &cfg, &[1.0, 1.0, 1.0], &[0.0, 0.0, 0.0], 1920.0, 1080.0);
+    assert_eq!(layout.separators.len(), 1, "Downloads and Recycle Bin must share the right group with ONE separator");
+}
+
+#[test]
+fn continuous_launch_bounce_stops_when_app_opens() {
+    let mut anim = DockAnimator::new();
+    let ids = vec!["app_a".to_string()];
+    anim.trigger_launch_bounce("app_a", 5.0);
+    assert!(anim.is_active());
+    assert!(anim.stop_bounce("app_a"));
+    assert!(!anim.is_active());
+    assert_eq!(anim.bounces_for(&ids), vec![0.0]);
+}
+
+#[test]
+fn drag_preview_shifts_neighboring_icons() {
+    use macdock::dock::magnification::apply_drag_preview;
+    let cfg = DockConfig {
+        pinned_apps: vec![
+            PinnedApp::new("A", r"C:\a.exe"),
+            PinnedApp::new("B", r"C:\b.exe"),
+            PinnedApp::new("C", r"C:\c.exe"),
+        ],
+        show_downloads_stack: false,
+        show_recycle_bin: false,
+        ..Default::default()
+    };
+    let items = build_dock_items(&cfg, &[]);
+    let mut layout = compute_layout(&items, &cfg, &[1.0, 1.0, 1.0], &[0.0, 0.0, 0.0], 1920.0, 1080.0);
+    let b_before = layout.slots[1].x;
+    apply_drag_preview(&mut layout, 0, 2, DockPosition::Bottom, cfg.icon_size, 120.0);
+    assert!(layout.slots[1].x < b_before, "middle icon should slide left when dragging index 0 right");
+    assert!(layout.slots[0].x > b_before, "dragged icon should follow pointer delta");
 }

@@ -19,6 +19,7 @@ pub struct DockAnimator {
 struct LaunchBounce {
     started_at: Instant,
     duration_secs: f32,
+    continuous: bool,
 }
 
 impl Default for DockAnimator {
@@ -65,8 +66,26 @@ impl DockAnimator {
             LaunchBounce {
                 started_at: Instant::now(),
                 duration_secs: 0.72,
+                continuous: false,
             },
         );
+    }
+
+    /// Starts a macOS-style repeating launch bounce until `stop_bounce(item_id)` is called
+    /// or `max_secs` elapses (safe fallback for fast shell launchers).
+    pub fn trigger_launch_bounce(&mut self, item_id: &str, max_secs: f32) {
+        self.bounces.insert(
+            item_id.to_string(),
+            LaunchBounce {
+                started_at: Instant::now(),
+                duration_secs: max_secs.clamp(0.72, 6.0),
+                continuous: true,
+            },
+        );
+    }
+
+    pub fn stop_bounce(&mut self, item_id: &str) -> bool {
+        self.bounces.remove(item_id).is_some()
     }
 
     pub fn scales(&self) -> &[f32] {
@@ -79,11 +98,18 @@ impl DockAnimator {
             .iter()
             .map(|id| {
                 if let Some(b) = self.bounces.get(id) {
-                    let t = (now.duration_since(b.started_at).as_secs_f32()) / b.duration_secs;
+                    let elapsed = now.duration_since(b.started_at).as_secs_f32();
+                    let t = elapsed / b.duration_secs;
                     if t >= 1.0 {
                         0.0
+                    } else if b.continuous {
+                        // Gentle repeating macOS hops (0.75s cycle) until window opens.
+                        let cycle = (elapsed % 0.75) / 0.75;
+                        let hop = (cycle * std::f32::consts::PI).sin().abs();
+                        let taper = if t > 0.78 { (1.0 - t) / 0.22 } else { 1.0 };
+                        hop * taper * 16.0
                     } else {
-                        // Two soft damped hops matching macOS Dock launch feedback.
+                        // Two soft damped hops matching macOS Dock feedback.
                         let hops = (t * std::f32::consts::PI * 2.0).sin().abs();
                         let decay = (1.0 - t).powf(1.3);
                         hops * decay * 18.0
