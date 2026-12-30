@@ -99,7 +99,6 @@ impl ExtraDisplay {
             let sh = monitor.bounds.height() as f32 / scale;
             let layout = compute_layout(items, cfg, animator.scales(), &vec![0.0; items.len()], sw, sh);
 
-            let menu_bar = MacMenuBar::new(primary_hwnd);
             let appbar = DockAppBar::new(hwnd);
 
             let mut disp = Self {
@@ -110,7 +109,7 @@ impl ExtraDisplay {
                 animator,
                 interaction: DockInteractionState::new(),
                 appbar,
-                menu_bar,
+                menu_bar: None,
             };
             disp.sync_bars_and_visibility(cfg, items, &SystemStatus::capture(), "Finder");
             Some(disp)
@@ -138,12 +137,11 @@ impl ExtraDisplay {
             let _ = ShowWindow(self.hwnd, if show_dock { SW_SHOWNA } else { SW_HIDE });
         }
 
-        let show_top = cfg.visible && cfg.taskbar_mode == TaskbarMode::HideNative;
+        // Keep the Top Menu Bar on the primary monitor only; mirror the floating Dock on secondary monitors.
         if let Some(mb) = &mut self.menu_bar {
-            mb.set_active_app(active_app_name.to_string());
-            mb.set_status(status.clone());
-            mb.sync_visibility(show_top, &self.monitor, cfg);
+            mb.sync_visibility(false, &self.monitor, cfg);
         }
+        let _ = active_app_name;
 
         let wants_bottom_bar = cfg.visible
             && !cfg.auto_hide

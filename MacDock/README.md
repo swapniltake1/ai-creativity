@@ -104,7 +104,7 @@ Measured on Windows 11 Pro (`10.0.26300`, x64, 1920×1080 @ 125% DPI):
 ## Quick Start
 
 ### What's New in v2.1.0
-- **All Monitors Support:** Mirror both the **macOS Top Menu Bar** and **floating Dock** simultaneously on every connected display with independent **Per-Monitor DPI** scaling and AppBar reservation (**Settings → Displays → All Monitors**).
+- **All Monitors Support:** Mirror the **floating Dock** across every connected display with independent **Per-Monitor DPI** scaling and AppBar reservation, while keeping the **Top Menu Bar** cleanly on your primary monitor (**Settings → Displays → All Monitors**).
 - **Clean Menu Bar & Control Center:** Live Display Brightness, Sound Volume, Now Playing Media controls, Wi-Fi scanner, Battery, Calendar, Spotlight (`Alt+Space`), Launchpad grid, and scrollable Pinned Apps.
 - **Full-Screen macOS Launchpad Grid:** Clicking the **Launchpad** icon opens a translucent 7-column app grid overlay with instant keyboard search (`Esc` or click outside to close).
 - **Now Playing Media Controls:** Added `⏮` · `⏯` · `⏭` media control card in **Control Center** (controls Spotify, YouTube in Chrome/Edge, VLC, and Media Player).
