@@ -112,8 +112,8 @@ pub fn icon_spacing(icon_size: f32) -> f32 {
 
 /// Padding inside the glass shelf around the icons.
 pub fn shelf_padding(icon_size: f32) -> (f32, f32) {
-    let pad_main = (icon_size * 0.24).clamp(10.0, 18.0);
-    let pad_cross = (icon_size * 0.18).clamp(8.0, 14.0);
+    let pad_main = (icon_size * 0.22).clamp(9.0, 16.0);
+    let pad_cross = (icon_size * 0.14).clamp(5.0, 9.0);
     (pad_main, pad_cross)
 }
 
@@ -170,9 +170,9 @@ pub fn compute_layout(
     let (pad_main, pad_cross) = shelf_padding(base);
     let sep_space = 15.0_f32;
     let indicator_band = if config.show_running_indicators {
-        7.0
+        2.5
     } else {
-        2.0
+        0.0
     };
     let shadow_margin = 22.0_f32;
     let tooltip_headroom = if config.show_tooltips { 34.0 } else { 10.0 };

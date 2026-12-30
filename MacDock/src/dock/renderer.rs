@@ -988,17 +988,17 @@ impl DockRenderer {
                 }
             }
 
-            // Classic macOS Big Sur circular running dot (4px dot — dark in Light Mode, glowing white in Dark Mode).
+            // Classic macOS circular running dot tucked neatly beneath each icon.
             if config.show_running_indicators && item.is_running {
                 let (dot_w, dot_h, dot_alpha) = if item.is_active {
-                    (4.8, 4.8, if is_dark { 0.98 } else { 0.92 })
+                    (3.8, 3.8, if is_dark { 0.98 } else { 0.92 })
                 } else {
-                    (4.0, 4.0, if is_dark { 0.68 } else { 0.52 })
+                    (3.2, 3.2, if is_dark { 0.68 } else { 0.52 })
                 };
                 let dot_rect = match config.position {
                     DockPosition::Bottom => {
                         let cx = slot.x + slot.size * 0.5;
-                        let cy = layout.capsule_y + layout.capsule_h - 5.2;
+                        let cy = layout.capsule_y + layout.capsule_h - 3.6;
                         D2D_RECT_F {
                             left: cx - dot_w * 0.5,
                             top: cy - dot_h * 0.5,
@@ -1007,7 +1007,7 @@ impl DockRenderer {
                         }
                     }
                     DockPosition::Left => {
-                        let cx = layout.capsule_x + 5.2;
+                        let cx = layout.capsule_x + 3.6;
                         let cy = slot.y + slot.size * 0.5;
                         D2D_RECT_F {
                             left: cx - dot_h * 0.5,
@@ -1017,7 +1017,7 @@ impl DockRenderer {
                         }
                     }
                     DockPosition::Right => {
-                        let cx = layout.capsule_x + layout.capsule_w - 5.2;
+                        let cx = layout.capsule_x + layout.capsule_w - 3.6;
                         let cy = slot.y + slot.size * 0.5;
                         D2D_RECT_F {
                             left: cx - dot_h * 0.5,
