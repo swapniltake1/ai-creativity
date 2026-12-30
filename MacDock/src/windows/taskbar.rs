@@ -218,6 +218,7 @@ pub fn apply_taskbar_mode(mode: TaskbarMode) {
 /// AppBar to auto-hide so Windows 11 itself releases the bottom strip cleanly
 /// (allowing maximized apps to fill 100% of the screen with zero blank gap).
 pub fn hide_native_taskbar() {
+    crate::windows::process_monitor::set_suppress_native_taskbar(true);
     backup_original_taskbar_state();
     recovery::mark_taskbar_hidden();
 
@@ -244,6 +245,7 @@ pub fn hide_native_taskbar() {
 /// Restores all native Windows taskbar windows, AppBar state, and the original work area.
 /// Never touches explorer.exe process lifetime or permanent registry state.
 pub fn restore_native_taskbar() {
+    crate::windows::process_monitor::set_suppress_native_taskbar(false);
     let bars = find_all_taskbars();
     tracing::info!("Restoring {} native Windows taskbar window(s)", bars.len());
     restore_original_taskbar_state();

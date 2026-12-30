@@ -79,3 +79,11 @@ fn captures_live_system_status_safely() {
         assert!(vol <= 100);
     }
 }
+
+#[test]
+fn calendar_math_matches_known_dates() {
+    assert_eq!(macdock::windows::system_status::days_in_month(2024, 2), 29);
+    assert_eq!(macdock::windows::system_status::days_in_month(2026, 2), 28);
+    // 2026-12-30 is Wednesday (3)
+    assert_eq!(macdock::windows::system_status::day_of_week(2026, 12, 30), 3);
+}

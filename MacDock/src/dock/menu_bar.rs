@@ -908,7 +908,9 @@ unsafe fn show_popup(hwnd: HWND, dock_hwnd: HWND, x: i32, y: i32, zone: MenuZone
         24 => system_status::send_ctrl_key(b'A'),
         30 => system_status::send_win_key(b'D'),
         31 => system_status::open_task_view(),
-        32 => system_status::open_quick_settings(),
+        32 => {
+            let _ = PostMessageW(dock_hwnd, WM_MACDOCK_MENUBAR_CMD, WPARAM(MB_CMD_OPEN_CC), LPARAM(0));
+        }
         MB_CMD_SETTINGS | MB_CMD_TOGGLE_THEME | MB_CMD_RESTORE_TASKBAR | MB_CMD_QUIT => {
             let _ = PostMessageW(dock_hwnd, WM_MACDOCK_MENUBAR_CMD, WPARAM(cmd), LPARAM(0));
         }

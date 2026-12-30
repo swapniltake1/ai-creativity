@@ -884,14 +884,29 @@ impl DockRenderer {
                 }
             }
 
-            // Built-in crisp vector macOS Big Sur-style icons for Launchpad, Settings, and Terminal.
+            // Built-in crisp vector macOS Big Sur-style squircle icons for shell/UWP daily apps.
             let target_lower = item.target.to_ascii_lowercase();
+            let name_lower = item.name.to_ascii_lowercase();
             if target_lower == "macdock:launchpad" {
                 self.draw_launchpad_icon(dst);
             } else if target_lower == "ms-settings:" {
                 self.draw_settings_icon(dst);
             } else if target_lower.ends_with("\\wt.exe") {
                 self.draw_terminal_icon(dst);
+            } else if name_lower == "copilot" || target_lower.contains("microsoftofficehub") {
+                self.draw_copilot_icon(dst);
+            } else if name_lower == "outlook" || target_lower.contains("outlookforwindows") {
+                self.draw_outlook_icon(dst);
+            } else if name_lower == "photos" || target_lower.contains("onedrive.photos") {
+                self.draw_photos_icon(dst);
+            } else if name_lower == "snipping tool" || target_lower.contains("screensketch") {
+                self.draw_snip_icon(dst);
+            } else if name_lower == "microsoft store" || target_lower.contains("windowsstore") {
+                self.draw_store_icon(dst);
+            } else if name_lower == "clock" || target_lower.contains("windowsalarms") {
+                self.draw_clock_icon(dst);
+            } else if name_lower == "calculator" || target_lower.ends_with("\\calc.exe") {
+                self.draw_calculator_icon(dst);
             } else {
                 let bmp = self.icons.get_or_load(
                     &self.rt,
@@ -988,6 +1003,230 @@ impl DockRenderer {
                         radiusY: 3.0,
                     };
                     self.rt.FillRoundedRectangle(&dot_rr, &db);
+                }
+            }
+        }
+    }
+
+    unsafe fn draw_squircle_bg(&self, dst: D2D_RECT_F, top: D2D1_COLOR_F, bot: D2D1_COLOR_F, rim_alpha: f32) -> (D2D_RECT_F, f32) {
+        let sz = (dst.right - dst.left).max(16.0);
+        let pad = sz * 0.06;
+        let sq = D2D_RECT_F {
+            left: dst.left + pad,
+            top: dst.top + pad,
+            right: dst.right - pad,
+            bottom: dst.bottom - pad,
+        };
+        let rr = D2D1_ROUNDED_RECT { rect: sq, radiusX: sz * 0.22, radiusY: sz * 0.22 };
+        let stops = [
+            D2D1_GRADIENT_STOP { position: 0.0, color: top },
+            D2D1_GRADIENT_STOP { position: 1.0, color: bot },
+        ];
+        if let Ok(sc) = self.rt.CreateGradientStopCollection(&stops, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP) {
+            let lg = D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES {
+                startPoint: D2D_POINT_2F { x: sq.left, y: sq.top },
+                endPoint: D2D_POINT_2F { x: sq.left, y: sq.bottom },
+            };
+            if let Ok(gb) = self.rt.CreateLinearGradientBrush(&lg, None, &sc) {
+                self.rt.FillRoundedRectangle(&rr, &gb);
+            }
+        }
+        if let Ok(rim) = self.rt.CreateSolidColorBrush(&color(1.0, 1.0, 1.0, rim_alpha), None) {
+            self.rt.DrawRoundedRectangle(&rr, &rim, 0.9, None);
+        }
+        (sq, sq.right - sq.left)
+    }
+
+    unsafe fn draw_copilot_icon(&self, dst: D2D_RECT_F) {
+        let (sq, w) = self.draw_squircle_bg(dst, color(1.0, 1.0, 1.0, 0.99), color(0.92, 0.94, 0.99, 0.99), 0.35);
+        let cx = (sq.left + sq.right) * 0.5;
+        let cy = (sq.top + sq.bottom) * 0.5;
+        // Vibrant Copilot overlapping dual-lobe ribbon mark (blue/teal/purple/coral).
+        let lobes: [(f32, f32, f32, f32, D2D1_COLOR_F); 4] = [
+            (-w * 0.14, -w * 0.10, w * 0.19, w * 0.19, color(0.18, 0.80, 0.72, 0.95)),
+            (w * 0.12, -w * 0.12, w * 0.19, w * 0.19, color(0.24, 0.52, 0.98, 0.95)),
+            (-w * 0.12, w * 0.12, w * 0.19, w * 0.19, color(0.98, 0.42, 0.56, 0.94)),
+            (w * 0.14, w * 0.10, w * 0.19, w * 0.19, color(0.62, 0.38, 0.96, 0.95)),
+        ];
+        for (dx, dy, rx, ry, c) in lobes {
+            if let Ok(b) = self.rt.CreateSolidColorBrush(&c, None) {
+                self.rt.FillEllipse(&windows::Win32::Graphics::Direct2D::D2D1_ELLIPSE {
+                    point: D2D_POINT_2F { x: cx + dx, y: cy + dy },
+                    radiusX: rx,
+                    radiusY: ry,
+                }, &b);
+            }
+        }
+        // Center cutout highlight giving the signature ribbon twist.
+        if let Ok(cb) = self.rt.CreateSolidColorBrush(&color(1.0, 1.0, 1.0, 0.92), None) {
+            self.rt.FillEllipse(&windows::Win32::Graphics::Direct2D::D2D1_ELLIPSE {
+                point: D2D_POINT_2F { x: cx, y: cy },
+                radiusX: w * 0.11,
+                radiusY: w * 0.08,
+            }, &cb);
+        }
+    }
+
+    unsafe fn draw_outlook_icon(&self, dst: D2D_RECT_F) {
+        let (sq, w) = self.draw_squircle_bg(dst, color(0.20, 0.66, 1.0, 1.0), color(0.06, 0.42, 0.92, 1.0), 0.25);
+        let cx = (sq.left + sq.right) * 0.5;
+        let cy = (sq.top + sq.bottom) * 0.5;
+        let ew = w * 0.62;
+        let eh = w * 0.44;
+        let er = D2D_RECT_F { left: cx - ew * 0.5, top: cy - eh * 0.5, right: cx + ew * 0.5, bottom: cy + eh * 0.5 };
+        if let Ok(wb) = self.rt.CreateSolidColorBrush(&color(1.0, 1.0, 1.0, 0.98), None) {
+            self.rt.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: er, radiusX: w * 0.06, radiusY: w * 0.06 }, &wb);
+        }
+        if let Ok(lb) = self.rt.CreateSolidColorBrush(&color(0.08, 0.46, 0.92, 0.85), None) {
+            self.rt.DrawLine(D2D_POINT_2F { x: er.left + w * 0.04, y: er.top + w * 0.05 }, D2D_POINT_2F { x: cx, y: cy + w * 0.03 }, &lb, (w * 0.042).max(1.2), None);
+            self.rt.DrawLine(D2D_POINT_2F { x: er.right - w * 0.04, y: er.top + w * 0.05 }, D2D_POINT_2F { x: cx, y: cy + w * 0.03 }, &lb, (w * 0.042).max(1.2), None);
+        }
+    }
+
+    unsafe fn draw_photos_icon(&self, dst: D2D_RECT_F) {
+        let (sq, w) = self.draw_squircle_bg(dst, color(1.0, 1.0, 1.0, 0.99), color(0.93, 0.94, 0.97, 0.99), 0.35);
+        let cx = (sq.left + sq.right) * 0.5;
+        let cy = (sq.top + sq.bottom) * 0.5;
+        let petal_colors: [(f32, f32, f32); 8] = [
+            (0.98, 0.62, 0.14), (0.98, 0.82, 0.16), (0.48, 0.82, 0.32), (0.18, 0.72, 0.68),
+            (0.18, 0.54, 0.96), (0.58, 0.38, 0.92), (0.92, 0.32, 0.64), (0.96, 0.36, 0.32),
+        ];
+        let dist = w * 0.185;
+        for (i, (r, g, b)) in petal_colors.iter().enumerate() {
+            let a = (i as f32) * std::f32::consts::FRAC_PI_4;
+            if let Ok(pb) = self.rt.CreateSolidColorBrush(&color(*r, *g, *b, 0.78), None) {
+                self.rt.FillEllipse(&windows::Win32::Graphics::Direct2D::D2D1_ELLIPSE {
+                    point: D2D_POINT_2F { x: cx + a.cos() * dist, y: cy + a.sin() * dist },
+                    radiusX: w * 0.135,
+                    radiusY: w * 0.135,
+                }, &pb);
+            }
+        }
+    }
+
+    unsafe fn draw_snip_icon(&self, dst: D2D_RECT_F) {
+        let (sq, w) = self.draw_squircle_bg(dst, color(0.98, 0.36, 0.52, 1.0), color(0.84, 0.20, 0.42, 1.0), 0.28);
+        let cx = (sq.left + sq.right) * 0.5;
+        let cy = (sq.top + sq.bottom) * 0.5;
+        let b = w * 0.25;
+        let sw = (w * 0.065).max(1.8);
+        if let Ok(wb) = self.rt.CreateSolidColorBrush(&color(1.0, 1.0, 1.0, 0.97), None) {
+            // Dashed-feel crop frame corners
+            let corners = [
+                (cx - b, cy - b, 1.0, 1.0),
+                (cx + b, cy - b, -1.0, 1.0),
+                (cx - b, cy + b, 1.0, -1.0),
+                (cx + b, cy + b, -1.0, -1.0),
+            ];
+            let arm = w * 0.16;
+            for (px, py, dx, dy) in corners {
+                self.rt.DrawLine(D2D_POINT_2F { x: px, y: py }, D2D_POINT_2F { x: px + dx * arm, y: py }, &wb, sw, None);
+                self.rt.DrawLine(D2D_POINT_2F { x: px, y: py }, D2D_POINT_2F { x: px, y: py + dy * arm }, &wb, sw, None);
+            }
+            self.rt.FillEllipse(&windows::Win32::Graphics::Direct2D::D2D1_ELLIPSE {
+                point: D2D_POINT_2F { x: cx, y: cy },
+                radiusX: w * 0.09,
+                radiusY: w * 0.09,
+            }, &wb);
+        }
+    }
+
+    unsafe fn draw_store_icon(&self, dst: D2D_RECT_F) {
+        let (sq, w) = self.draw_squircle_bg(dst, color(0.14, 0.72, 1.0, 1.0), color(0.06, 0.44, 0.96, 1.0), 0.28);
+        let cx = (sq.left + sq.right) * 0.5;
+        let cy = (sq.top + sq.bottom) * 0.5;
+        let bw = w * 0.54;
+        let bh = w * 0.44;
+        let br = D2D_RECT_F { left: cx - bw * 0.5, top: cy - bh * 0.34, right: cx + bw * 0.5, bottom: cy + bh * 0.66 };
+        if let Ok(wb) = self.rt.CreateSolidColorBrush(&color(1.0, 1.0, 1.0, 0.96), None) {
+            // Shopping bag handle arc
+            let hr = w * 0.14;
+            for s in 0..8 {
+                let a0 = std::f32::consts::PI * (s as f32 / 8.0);
+                let a1 = std::f32::consts::PI * ((s + 1) as f32 / 8.0);
+                self.rt.DrawLine(
+                    D2D_POINT_2F { x: cx + a0.cos() * hr, y: br.top - a0.sin() * hr },
+                    D2D_POINT_2F { x: cx + a1.cos() * hr, y: br.top - a1.sin() * hr },
+                    &wb, (w * 0.055).max(1.5), None,
+                );
+            }
+            self.rt.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: br, radiusX: w * 0.07, radiusY: w * 0.07 }, &wb);
+        }
+        // 2x2 playful tile squares inside bag
+        let tiles = [
+            (-0.10, -0.02, color(0.96, 0.36, 0.32, 1.0)),
+            (0.04, -0.02, color(0.32, 0.80, 0.42, 1.0)),
+            (-0.10, 0.12, color(0.18, 0.56, 0.96, 1.0)),
+            (0.04, 0.12, color(0.98, 0.72, 0.16, 1.0)),
+        ];
+        for (dx, dy, tc) in tiles {
+            if let Ok(tb) = self.rt.CreateSolidColorBrush(&tc, None) {
+                let s = w * 0.11;
+                self.rt.FillRectangle(&D2D_RECT_F {
+                    left: cx + dx * w,
+                    top: br.top + (0.14 + dy) * w,
+                    right: cx + dx * w + s,
+                    bottom: br.top + (0.14 + dy) * w + s,
+                }, &tb);
+            }
+        }
+    }
+
+    unsafe fn draw_clock_icon(&self, dst: D2D_RECT_F) {
+        let (sq, w) = self.draw_squircle_bg(dst, color(0.14, 0.15, 0.18, 1.0), color(0.08, 0.09, 0.11, 1.0), 0.22);
+        let cx = (sq.left + sq.right) * 0.5;
+        let cy = (sq.top + sq.bottom) * 0.5;
+        let rad = w * 0.38;
+        if let Ok(wb) = self.rt.CreateSolidColorBrush(&color(1.0, 1.0, 1.0, 0.98), None) {
+            self.rt.FillEllipse(&windows::Win32::Graphics::Direct2D::D2D1_ELLIPSE {
+                point: D2D_POINT_2F { x: cx, y: cy },
+                radiusX: rad,
+                radiusY: rad,
+            }, &wb);
+        }
+        // Hour & minute hands (10:10 iconic Apple pose)
+        if let Ok(kb) = self.rt.CreateSolidColorBrush(&color(0.10, 0.11, 0.14, 1.0), None) {
+            let sw = (w * 0.052).max(1.4);
+            self.rt.DrawLine(D2D_POINT_2F { x: cx, y: cy }, D2D_POINT_2F { x: cx - rad * 0.48, y: cy - rad * 0.30 }, &kb, sw, None);
+            self.rt.DrawLine(D2D_POINT_2F { x: cx, y: cy }, D2D_POINT_2F { x: cx + rad * 0.58, y: cy - rad * 0.44 }, &kb, (sw * 0.85).max(1.2), None);
+        }
+        if let Ok(ob) = self.rt.CreateSolidColorBrush(&color(0.98, 0.54, 0.14, 1.0), None) {
+            self.rt.DrawLine(D2D_POINT_2F { x: cx, y: cy }, D2D_POINT_2F { x: cx, y: cy + rad * 0.72 }, &ob, (w * 0.028).max(1.0), None);
+            self.rt.FillEllipse(&windows::Win32::Graphics::Direct2D::D2D1_ELLIPSE {
+                point: D2D_POINT_2F { x: cx, y: cy },
+                radiusX: w * 0.045,
+                radiusY: w * 0.045,
+            }, &ob);
+        }
+    }
+
+    unsafe fn draw_calculator_icon(&self, dst: D2D_RECT_F) {
+        let (sq, w) = self.draw_squircle_bg(dst, color(0.28, 0.29, 0.33, 1.0), color(0.16, 0.17, 0.20, 1.0), 0.22);
+        let pad = w * 0.16;
+        let disp = D2D_RECT_F { left: sq.left + pad, top: sq.top + pad, right: sq.right - pad, bottom: sq.top + pad + w * 0.20 };
+        if let Ok(db) = self.rt.CreateSolidColorBrush(&color(0.10, 0.11, 0.13, 0.90), None) {
+            self.rt.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: disp, radiusX: w * 0.05, radiusY: w * 0.05 }, &db);
+        }
+        let cols = 3;
+        let rows = 3;
+        let gap = w * 0.06;
+        let btn = (w - pad * 2.0 - gap * (cols - 1) as f32) / cols as f32;
+        let start_y = disp.bottom + w * 0.08;
+        for r_i in 0..rows {
+            for c_i in 0..cols {
+                let bx = sq.left + pad + c_i as f32 * (btn + gap);
+                let by = start_y + r_i as f32 * (btn * 0.72 + gap * 0.8);
+                let bc = if c_i == 2 {
+                    color(0.98, 0.60, 0.14, 1.0) // iconic macOS Calculator orange column!
+                } else {
+                    color(0.56, 0.58, 0.62, 0.95)
+                };
+                if let Ok(bb) = self.rt.CreateSolidColorBrush(&bc, None) {
+                    self.rt.FillRoundedRectangle(&D2D1_ROUNDED_RECT {
+                        rect: D2D_RECT_F { left: bx, top: by, right: bx + btn, bottom: by + btn * 0.68 },
+                        radiusX: w * 0.04,
+                        radiusY: w * 0.04,
+                    }, &bb);
                 }
             }
         }

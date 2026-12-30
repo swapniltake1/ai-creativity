@@ -47,7 +47,9 @@ use crate::ui::settings_window::{
     WM_MACDOCK_SETTINGS_CLOSED,
 };
 use crate::windows::appbar::{DockAppBar, WM_MACDOCK_APPBAR_CALLBACK};
-use crate::windows::process_monitor::{ProcessMonitor, WM_MACDOCK_WINDOWS_CHANGED};
+use crate::windows::process_monitor::{
+    set_suppress_native_taskbar, ProcessMonitor, WM_MACDOCK_WINDOWS_CHANGED,
+};
 use crate::windows::system_status::{self, SystemStatus};
 use crate::windows::tray_icon::{
     TrayIcon, TRAY_CMD_QUIT, TRAY_CMD_RESTORE_TASKBAR, TRAY_CMD_SETTINGS,
@@ -255,6 +257,7 @@ impl DockAppState {
         } else {
             TaskbarMode::Coexist
         };
+        set_suppress_native_taskbar(effective_mode == TaskbarMode::HideNative);
         taskbar::apply_taskbar_mode(effective_mode);
         self.refresh_monitors();
         self.sync_appbar(&cfg);
@@ -716,6 +719,7 @@ pub fn run(open_settings_on_start: bool, is_startup_launch: bool) -> i32 {
         } else {
             TaskbarMode::Coexist
         };
+        set_suppress_native_taskbar(effective_mode == TaskbarMode::HideNative);
         taskbar::apply_taskbar_mode(effective_mode);
         state.refresh_monitors();
         state.sync_appbar(&cfg_snap);
@@ -979,6 +983,7 @@ unsafe extern "system" fn dock_wndproc(
                     state.config.lock().unwrap().taskbar_mode = TaskbarMode::Coexist;
                     let snap = state.config.lock().unwrap().clone();
                     let _ = configuration::save_config(&snap);
+                    set_suppress_native_taskbar(false);
                     state.appbar.release();
                     if let Some(mb) = &mut state.menu_bar {
                         mb.release_top_appbar();
@@ -992,8 +997,16 @@ unsafe extern "system" fn dock_wndproc(
         }
         WM_MACDOCK_MENUBAR_CMD => {
             let cmd = wparam.0;
-            let anchor_right = (lparam.0 & 0xFFFF) as i16 as i32;
-            let anchor_top = ((lparam.0 >> 16) & 0xFFFF) as i16 as i32;
+            let anchor_right = if (lparam.0 & 0xFFFF) == 0 {
+                state.active_monitor.bounds.right - 12
+            } else {
+                (lparam.0 & 0xFFFF) as i16 as i32
+            };
+            let anchor_top = if ((lparam.0 >> 16) & 0xFFFF) == 0 {
+                state.active_monitor.bounds.top + (28.0 * state.active_monitor.scale_factor()) as i32
+            } else {
+                ((lparam.0 >> 16) & 0xFFFF) as i16 as i32
+            };
             let cfg = state.config.lock().unwrap().clone();
             if cmd == MB_CMD_REPAINT {
                 if let Some(mb) = &mut state.menu_bar {
@@ -1035,6 +1048,7 @@ unsafe extern "system" fn dock_wndproc(
                 state.config.lock().unwrap().taskbar_mode = TaskbarMode::Coexist;
                 let snap = state.config.lock().unwrap().clone();
                 let _ = configuration::save_config(&snap);
+                set_suppress_native_taskbar(false);
                 state.appbar.release();
                 if let Some(mb) = &mut state.menu_bar {
                     mb.release_top_appbar();
@@ -1234,6 +1248,7 @@ unsafe extern "system" fn dock_wndproc(
             LRESULT(1)
         }
         WM_QUERYENDSESSION => {
+            set_suppress_native_taskbar(false);
             if let Some(mb) = &mut state.menu_bar {
                 mb.release_top_appbar();
             }
@@ -1242,6 +1257,7 @@ unsafe extern "system" fn dock_wndproc(
             LRESULT(1)
         }
         WM_ENDSESSION => {
+            set_suppress_native_taskbar(false);
             if let Some(mb) = &mut state.menu_bar {
                 mb.release_top_appbar();
             }
@@ -1250,6 +1266,7 @@ unsafe extern "system" fn dock_wndproc(
             LRESULT(0)
         }
         WM_DESTROY => {
+            set_suppress_native_taskbar(false);
             let _ = KillTimer(hwnd, TIMER_ANIMATION);
             let _ = KillTimer(hwnd, TIMER_REFRESH_DEBOUNCE);
             let _ = KillTimer(hwnd, TIMER_RECYCLE_BIN_CHECK);

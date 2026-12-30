@@ -33,6 +33,18 @@ pub fn discover_default_pinned_apps() -> Vec<PinnedApp> {
             None,
         ),
         (
+            "Copilot",
+            r"shell:AppsFolder\Microsoft.MicrosoftOfficeHub_8wekyb3d8bbwe!Microsoft.MicrosoftOfficeHub",
+            "",
+            None,
+        ),
+        (
+            "Outlook",
+            r"shell:AppsFolder\Microsoft.OutlookForWindows_8wekyb3d8bbwe!Microsoft.OutlookforWindows",
+            "",
+            None,
+        ),
+        (
             "VS Code",
             "%LOCALAPPDATA%\\Programs\\Microsoft VS Code\\Code.exe",
             "",
@@ -42,7 +54,7 @@ pub fn discover_default_pinned_apps() -> Vec<PinnedApp> {
             "Terminal",
             "%LOCALAPPDATA%\\Microsoft\\WindowsApps\\wt.exe",
             "",
-            Some((r"C:\Windows\System32\imageres.dll", 282)),
+            None,
         ),
         (
             "Notepad",
@@ -51,8 +63,32 @@ pub fn discover_default_pinned_apps() -> Vec<PinnedApp> {
             None,
         ),
         (
+            "Photos",
+            r"shell:AppsFolder\Microsoft.OneDrive.Photos_8wekyb3d8bbwe!OneDrive.App",
+            "",
+            None,
+        ),
+        (
+            "Snipping Tool",
+            r"shell:AppsFolder\Microsoft.ScreenSketch_8wekyb3d8bbwe!App",
+            "",
+            None,
+        ),
+        (
             "Calculator",
             r"C:\Windows\System32\calc.exe",
+            "",
+            None,
+        ),
+        (
+            "Microsoft Store",
+            r"shell:AppsFolder\Microsoft.WindowsStore_8wekyb3d8bbwe!App",
+            "",
+            None,
+        ),
+        (
+            "Clock",
+            r"shell:AppsFolder\Microsoft.WindowsAlarms_8wekyb3d8bbwe!App",
             "",
             None,
         ),
@@ -66,7 +102,10 @@ pub fn discover_default_pinned_apps() -> Vec<PinnedApp> {
 
     for &(name, raw_target, args, icon_opt) in candidates {
         let target = crate::windows::shortcut_resolver::expand_env_vars(raw_target);
-        let exists = target.eq_ignore_ascii_case("ms-settings:") || Path::new(&target).exists();
+        let lower = target.to_ascii_lowercase();
+        let exists = lower.eq_ignore_ascii_case("ms-settings:")
+            || lower.starts_with("shell:appsfolder\\")
+            || Path::new(&target).exists();
         if exists {
             let mut app = PinnedApp::new(name, &target).with_args(args);
             if let Some((ic_path, ic_idx)) = icon_opt {

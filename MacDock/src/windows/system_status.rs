@@ -28,6 +28,8 @@ pub struct SystemStatus {
     /// Master output volume `0..=100` when available.
     pub volume_percent: Option<u32>,
     pub volume_muted: bool,
+    /// Laptop display brightness `0..=100` when supported.
+    pub brightness_percent: Option<u32>,
     /// Battery charge `0..=100` (`None` on desktop PCs without a battery).
     pub battery_percent: Option<u32>,
     pub battery_charging: bool,
@@ -43,6 +45,7 @@ impl SystemStatus {
     pub fn capture() -> Self {
         let (wifi_connected, wifi_signal, wifi_ssid) = query_wifi_status();
         let (volume_percent, volume_muted) = query_audio_volume();
+        let brightness_percent = query_display_brightness();
         let (battery_percent, battery_charging) = query_battery_status();
         let (time_text, date_text, macos_clock_text) = query_clock_text();
 
@@ -52,6 +55,7 @@ impl SystemStatus {
             wifi_ssid,
             volume_percent,
             volume_muted,
+            brightness_percent,
             battery_percent,
             battery_charging,
             time_text,
@@ -325,6 +329,140 @@ pub fn toggle_audio_mute() -> Option<bool> {
         let next = !current;
         vol.SetMute(next, std::ptr::null()).ok()?;
         Some(next)
+    }
+}
+
+/// Queries laptop display brightness (`0..=100`) natively via `\\.\LCD` IOCTL (<0.1 ms, no admin).
+pub fn query_display_brightness() -> Option<u32> {
+    use windows::core::w;
+    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::Storage::FileSystem::{
+        CreateFileW, FILE_FLAGS_AND_ATTRIBUTES, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
+    };
+
+    const GENERIC_READ_WRITE: u32 = 0xC000_0000;
+    const IOCTL_VIDEO_QUERY_DISPLAY_BRIGHTNESS: u32 = 0x0023_0498;
+
+    #[repr(C)]
+    #[derive(Default)]
+    struct DisplayBrightness {
+        policy: u8,
+        ac_brightness: u8,
+        dc_brightness: u8,
+    }
+
+    extern "system" {
+        fn DeviceIoControl(
+            hdevice: HANDLE,
+            code: u32,
+            in_buf: *const core::ffi::c_void,
+            in_size: u32,
+            out_buf: *mut core::ffi::c_void,
+            out_size: u32,
+            bytes_returned: *mut u32,
+            overlapped: *mut core::ffi::c_void,
+        ) -> i32;
+    }
+
+    unsafe {
+        let handle = CreateFileW(
+            w!("\\\\.\\LCD"),
+            GENERIC_READ_WRITE,
+            FILE_SHARE_READ | FILE_SHARE_WRITE,
+            None,
+            OPEN_EXISTING,
+            FILE_FLAGS_AND_ATTRIBUTES(0),
+            None,
+        )
+        .ok()?;
+        let mut info = DisplayBrightness::default();
+        let mut ret: u32 = 0;
+        let ok = DeviceIoControl(
+            handle,
+            IOCTL_VIDEO_QUERY_DISPLAY_BRIGHTNESS,
+            std::ptr::null(),
+            0,
+            &mut info as *mut _ as *mut _,
+            size_of::<DisplayBrightness>() as u32,
+            &mut ret,
+            std::ptr::null_mut(),
+        );
+        let _ = CloseHandle(handle);
+        if ok != 0 && ret >= 3 {
+            let level = if info.policy == 1 {
+                info.ac_brightness
+            } else {
+                info.dc_brightness
+            };
+            Some((level as u32).min(100))
+        } else {
+            None
+        }
+    }
+}
+
+/// Sets laptop display brightness (`0..=100`) natively via `\\.\LCD` IOCTL (<0.1 ms, no admin).
+pub fn set_display_brightness(percent: u32) -> bool {
+    use windows::core::w;
+    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::Storage::FileSystem::{
+        CreateFileW, FILE_FLAGS_AND_ATTRIBUTES, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
+    };
+
+    const GENERIC_READ_WRITE: u32 = 0xC000_0000;
+    const IOCTL_VIDEO_SET_DISPLAY_BRIGHTNESS: u32 = 0x0023_049C;
+
+    #[repr(C)]
+    struct DisplayBrightness {
+        policy: u8,
+        ac_brightness: u8,
+        dc_brightness: u8,
+    }
+
+    extern "system" {
+        fn DeviceIoControl(
+            hdevice: HANDLE,
+            code: u32,
+            in_buf: *const core::ffi::c_void,
+            in_size: u32,
+            out_buf: *mut core::ffi::c_void,
+            out_size: u32,
+            bytes_returned: *mut u32,
+            overlapped: *mut core::ffi::c_void,
+        ) -> i32;
+    }
+
+    let level = percent.clamp(0, 100) as u8;
+    unsafe {
+        let Ok(handle) = CreateFileW(
+            w!("\\\\.\\LCD"),
+            GENERIC_READ_WRITE,
+            FILE_SHARE_READ | FILE_SHARE_WRITE,
+            None,
+            OPEN_EXISTING,
+            FILE_FLAGS_AND_ATTRIBUTES(0),
+            None,
+        ) else {
+            return false;
+        };
+        let info = DisplayBrightness {
+            policy: 3, // DISPLAYPOLICY_BOTH (updates active AC & DC cleanly)
+            ac_brightness: level,
+            dc_brightness: level,
+        };
+        let mut ret: u32 = 0;
+        let ok = DeviceIoControl(
+            handle,
+            IOCTL_VIDEO_SET_DISPLAY_BRIGHTNESS,
+            &info as *const _ as *const _,
+            size_of::<DisplayBrightness>() as u32,
+            std::ptr::null_mut(),
+            0,
+            &mut ret,
+            std::ptr::null_mut(),
+        );
+        let _ = CloseHandle(handle);
+        ok != 0
     }
 }
 

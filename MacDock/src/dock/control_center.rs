@@ -63,7 +63,6 @@ enum PopAction {
     OpenNetworkSettings,
     OpenBluetoothSettings,
     OpenDisplaySettings,
-    OpenSoundSettings,
     OpenBatterySettings,
     ToggleMute,
     ToggleDnd,
@@ -74,7 +73,6 @@ enum PopAction {
     CalPrevMonth,
     CalNextMonth,
     LaunchTarget(String, String),
-    Close,
 }
 
 #[derive(Clone)]
@@ -97,7 +95,9 @@ struct PopoverState {
     is_dark: bool,
     scale: f32,
     hits: Vec<HitBox>,
+    bright_track: Option<D2D_RECT_F>,
     vol_track: Option<D2D_RECT_F>,
+    dragging_bright: bool,
     dragging_vol: bool,
     dnd_on: bool,
     status: SystemStatus,
@@ -188,7 +188,9 @@ impl MacPopover {
                 is_dark: false,
                 scale: 1.0,
                 hits: Vec::new(),
+                bright_track: None,
                 vol_track: None,
+                dragging_bright: false,
                 dragging_vol: false,
                 dnd_on: false,
                 status: SystemStatus::capture(),
@@ -268,7 +270,7 @@ impl MacPopover {
 
             if kind == PopoverKind::Spotlight {
                 st.win_x = monitor.bounds.left + (monitor.bounds.width() - phys_w) / 2;
-                st.win_y = monitor.bounds.top + (monitor.bounds.height() as f32 * 0.18) as i32;
+                st.win_y = monitor.bounds.top + ((monitor.bounds.height() - phys_h) as f32 * 0.22) as i32;
             } else {
                 let desired_x = anchor_right_px - phys_w + (SHADOW_PAD * st.scale) as i32;
                 let min_x = monitor.bounds.left + 8;
@@ -316,7 +318,7 @@ impl Drop for MacPopover {
 
 fn popover_size_dip(kind: PopoverKind, st: &PopoverState) -> (f32, f32) {
     match kind {
-        PopoverKind::ControlCenter => (320.0, 326.0),
+        PopoverKind::ControlCenter => (320.0, 404.0),
         PopoverKind::Wifi => {
             let rows = st.wifi_nets.len().clamp(1, 7) as f32;
             (296.0, 96.0 + rows * 34.0 + 44.0)
@@ -487,6 +489,7 @@ unsafe fn paint_popover(hwnd: HWND, st: &mut PopoverState) {
     }
     st.rt.SetDpi(dpi_f, dpi_f);
     st.hits.clear();
+    st.bright_track = None;
     st.vol_track = None;
 
     let rc = RECT {
@@ -561,8 +564,13 @@ unsafe fn paint_popover(hwnd: HWND, st: &mut PopoverState) {
             ];
             for (ry, title, sub, active, act, glyph) in rows {
                 let circle_col = if active { accent } else if is_dark { color(0.36, 0.37, 0.42, 1.0) } else { color(0.82, 0.84, 0.88, 1.0) };
+                let ic_fg = if active { color(1.0, 1.0, 1.0, 1.0) } else { fg };
                 fill_circle(&st.rt, c1.left + 26.0, ry + 16.0, 14.0, circle_col);
-                draw_txt(&st.rt, glyph, r(c1.left + 12.0, ry + 2.0, c1.left + 40.0, ry + 30.0), &st.fmt_center, if active { color(1.0, 1.0, 1.0, 1.0) } else { fg });
+                match glyph {
+                    "W" => draw_mini_wifi(&st.rt, c1.left + 26.0, ry + 16.5, ic_fg),
+                    "B" => draw_mini_bt(&st.rt, c1.left + 26.0, ry + 16.0, ic_fg),
+                    _ => draw_mini_sun(&st.rt, c1.left + 26.0, ry + 16.0, ic_fg),
+                }
                 draw_txt(&st.rt, title, r(c1.left + 48.0, ry + 2.0, c1.right - 8.0, ry + 18.0), &st.fmt_bold, fg);
                 draw_txt(&st.rt, sub, r(c1.left + 48.0, ry + 16.0, c1.right - 8.0, ry + 32.0), &st.fmt_small, fg_muted);
                 st.hits.push(HitBox { r: r(c1.left + 6.0, ry, c1.right - 6.0, ry + 38.0), action: act });
@@ -580,17 +588,42 @@ unsafe fn paint_popover(hwnd: HWND, st: &mut PopoverState) {
             let mir_r = r(x0 + 164.0, y0 + 88.0, x0 + 232.0, y0 + 154.0);
             fill_card(&st.rt, mir_r, card_bg, border_col);
             draw_txt(&st.rt, "▣", r(mir_r.left, mir_r.top + 10.0, mir_r.right, mir_r.top + 34.0), &st.fmt_center, fg);
-            draw_txt(&st.rt, "Mirror", r(mir_r.left, mir_r.top + 34.0, mir_r.right, mir_r.bottom - 6.0), &st.fmt_small, fg);
+            draw_txt(&st.rt, "Mirror", r(mir_r.left, mir_r.top + 34.0, mir_r.right, mir_r.bottom - 6.0), &st.fmt_center, fg);
             st.hits.push(HitBox { r: mir_r, action: PopAction::OpenScreenMirror });
 
             let thm_r = r(x0 + 240.0, y0 + 88.0, x0 + 308.0, y0 + 154.0);
             fill_card(&st.rt, thm_r, card_bg, border_col);
             draw_txt(&st.rt, if is_dark { "☀" } else { "◐" }, r(thm_r.left, thm_r.top + 10.0, thm_r.right, thm_r.top + 34.0), &st.fmt_center, fg);
-            draw_txt(&st.rt, if is_dark { "Light" } else { "Dark" }, r(thm_r.left, thm_r.top + 34.0, thm_r.right, thm_r.bottom - 6.0), &st.fmt_small, fg);
+            draw_txt(&st.rt, if is_dark { "Light" } else { "Dark" }, r(thm_r.left, thm_r.top + 34.0, thm_r.right, thm_r.bottom - 6.0), &st.fmt_center, fg);
             st.hits.push(HitBox { r: thm_r, action: PopAction::ToggleTheme });
 
+            // Display Brightness slider card (REAL LIVE native \\.\LCD brightness!)
+            let br_r = r(x0 + 12.0, y0 + 166.0, x0 + 308.0, y0 + 232.0);
+            fill_card(&st.rt, br_r, card_bg, border_col);
+            let br_pct = st.status.brightness_percent.unwrap_or(50);
+            let br_txt = if st.status.brightness_percent.is_some() {
+                format!("{}%", br_pct)
+            } else {
+                "N/A".to_string()
+            };
+            draw_txt(&st.rt, "Display", r(br_r.left + 14.0, br_r.top + 8.0, br_r.left + 120.0, br_r.top + 28.0), &st.fmt_bold, fg);
+            draw_txt(&st.rt, &br_txt, r(br_r.right - 84.0, br_r.top + 8.0, br_r.right - 14.0, br_r.top + 28.0), &st.fmt_right, fg_muted);
+            draw_mini_sun(&st.rt, br_r.left + 26.0, br_r.top + 44.0, fg);
+
+            let btr = r(br_r.left + 44.0, br_r.top + 35.0, br_r.right - 16.0, br_r.top + 53.0);
+            let bfrac = br_pct as f32 / 100.0;
+            let track_bg = if is_dark { color(0.36, 0.37, 0.42, 0.85) } else { color(0.84, 0.85, 0.89, 1.0) };
+            fill_rr(&st.rt, D2D1_ROUNDED_RECT { rect: btr, radiusX: 9.0, radiusY: 9.0 }, track_bg);
+            let bfill_w = (bfrac * (btr.right - btr.left)).max(18.0);
+            fill_rr(&st.rt, D2D1_ROUNDED_RECT { rect: r(btr.left, btr.top, (btr.left + bfill_w).min(btr.right), btr.bottom), radiusX: 9.0, radiusY: 9.0 }, accent);
+            let bknob_x = (btr.left + bfill_w - 9.0).clamp(btr.left + 9.0, btr.right - 9.0);
+            fill_circle(&st.rt, bknob_x, (btr.top + btr.bottom) * 0.5, 8.5, color(1.0, 1.0, 1.0, 1.0));
+            if st.status.brightness_percent.is_some() {
+                st.bright_track = Some(btr);
+            }
+
             // Sound slider card (REAL LIVE Windows master volume!)
-            let snd_r = r(x0 + 12.0, y0 + 166.0, x0 + 308.0, y0 + 232.0);
+            let snd_r = r(x0 + 12.0, y0 + 244.0, x0 + 308.0, y0 + 310.0);
             fill_card(&st.rt, snd_r, card_bg, border_col);
             let vol_pct = st.status.volume_percent.unwrap_or(50);
             let vol_txt = if st.status.volume_muted { "Muted".to_string() } else { format!("{}%", vol_pct) };
@@ -603,7 +636,6 @@ unsafe fn paint_popover(hwnd: HWND, st: &mut PopoverState) {
 
             let tr = r(snd_r.left + 44.0, snd_r.top + 35.0, snd_r.right - 16.0, snd_r.top + 53.0);
             let frac = if st.status.volume_muted { 0.0 } else { vol_pct as f32 / 100.0 };
-            let track_bg = if is_dark { color(0.36, 0.37, 0.42, 0.85) } else { color(0.84, 0.85, 0.89, 1.0) };
             fill_rr(&st.rt, D2D1_ROUNDED_RECT { rect: tr, radiusX: 9.0, radiusY: 9.0 }, track_bg);
             let fill_w = (frac * (tr.right - tr.left)).max(18.0);
             fill_rr(&st.rt, D2D1_ROUNDED_RECT { rect: r(tr.left, tr.top, (tr.left + fill_w).min(tr.right), tr.bottom), radiusX: 9.0, radiusY: 9.0 }, accent);
@@ -611,8 +643,8 @@ unsafe fn paint_popover(hwnd: HWND, st: &mut PopoverState) {
             fill_circle(&st.rt, knob_x, (tr.top + tr.bottom) * 0.5, 8.5, color(1.0, 1.0, 1.0, 1.0));
             st.vol_track = Some(tr);
 
-            // Bottom quick action card (Display / MacDock Settings / Restore Taskbar)
-            let act_r = r(x0 + 12.0, y0 + 244.0, x0 + 308.0, y0 + 314.0);
+            // Bottom quick action card (MacDock Settings / Restore Taskbar)
+            let act_r = r(x0 + 12.0, y0 + 322.0, x0 + 308.0, y0 + 392.0);
             fill_card(&st.rt, act_r, card_bg, border_col);
             let b1 = r(act_r.left + 10.0, act_r.top + 16.0, act_r.left + 144.0, act_r.bottom - 16.0);
             let b2 = r(act_r.left + 152.0, act_r.top + 16.0, act_r.right - 10.0, act_r.bottom - 16.0);
@@ -642,10 +674,10 @@ unsafe fn paint_popover(hwnd: HWND, st: &mut PopoverState) {
                         fill_rr(&st.rt, D2D1_ROUNDED_RECT { rect: row_r, radiusX: 8.0, radiusY: 8.0 }, if is_dark { color(0.24, 0.28, 0.36, 0.9) } else { color(0.84, 0.91, 1.0, 0.9) });
                     }
                     let dot_c = if net.connected { accent } else if is_dark { color(0.38, 0.40, 0.46, 1.0) } else { color(0.82, 0.84, 0.88, 1.0) };
-                    fill_circle(&st.rt, row_r.left + 16.0, ry + 16.0, 10.0, dot_c);
-                    draw_txt(&st.rt, "W", r(row_r.left + 6.0, ry + 6.0, row_r.left + 26.0, ry + 26.0), &st.fmt_small, if net.connected { color(1.0, 1.0, 1.0, 1.0) } else { fg });
+                    fill_circle(&st.rt, row_r.left + 20.0, ry + 16.0, 11.0, dot_c);
+                    draw_mini_wifi(&st.rt, row_r.left + 20.0, ry + 16.5, if net.connected { color(1.0, 1.0, 1.0, 1.0) } else { fg });
                     let name_short: String = net.ssid.chars().take(24).collect();
-                    draw_txt(&st.rt, &name_short, r(row_r.left + 34.0, ry, row_r.right - 56.0, ry + 32.0), if net.connected { &st.fmt_bold } else { &st.fmt_body }, fg);
+                    draw_txt(&st.rt, &name_short, r(row_r.left + 38.0, ry, row_r.right - 56.0, ry + 32.0), if net.connected { &st.fmt_bold } else { &st.fmt_body }, fg);
                     draw_txt(&st.rt, &format!("{}%", net.signal), r(row_r.right - 52.0, ry, row_r.right - 10.0, ry + 32.0), &st.fmt_right, fg_muted);
                     st.hits.push(HitBox { r: row_r, action: PopAction::OpenNetworkSettings });
                     ry += 34.0;
@@ -784,8 +816,9 @@ unsafe extern "system" fn popover_wndproc(
 
     match msg {
         WM_ACTIVATE => {
-            if (wparam.0 & 0xFFFF) == WA_INACTIVE.0 as usize && st.visible {
+            if (wparam.0 & 0xFFFF) == WA_INACTIVE as usize && st.visible {
                 st.visible = false;
+                st.dragging_bright = false;
                 st.dragging_vol = false;
                 let _ = ShowWindow(hwnd, SW_HIDE);
             }
@@ -794,6 +827,15 @@ unsafe extern "system" fn popover_wndproc(
         WM_LBUTTONDOWN => {
             let x = (lparam.0 as i16) as f32 / st.scale.max(1.0);
             let y = ((lparam.0 >> 16) as i16) as f32 / st.scale.max(1.0);
+            if let Some(tr) = st.bright_track {
+                if x >= tr.left - 6.0 && x <= tr.right + 6.0 && y >= tr.top - 8.0 && y <= tr.bottom + 8.0 {
+                    st.dragging_bright = true;
+                    SetCapture(hwnd);
+                    apply_brightness_from_x(st, tr, x);
+                    paint_popover(hwnd, st);
+                    return LRESULT(0);
+                }
+            }
             if let Some(tr) = st.vol_track {
                 if x >= tr.left - 6.0 && x <= tr.right + 6.0 && y >= tr.top - 8.0 && y <= tr.bottom + 8.0 {
                     st.dragging_vol = true;
@@ -809,7 +851,13 @@ unsafe extern "system" fn popover_wndproc(
             LRESULT(0)
         }
         WM_MOUSEMOVE => {
-            if st.dragging_vol {
+            if st.dragging_bright {
+                if let Some(tr) = st.bright_track {
+                    let x = (lparam.0 as i16) as f32 / st.scale.max(1.0);
+                    apply_brightness_from_x(st, tr, x);
+                    paint_popover(hwnd, st);
+                }
+            } else if st.dragging_vol {
                 if let Some(tr) = st.vol_track {
                     let x = (lparam.0 as i16) as f32 / st.scale.max(1.0);
                     apply_volume_from_x(st, tr, x);
@@ -819,7 +867,8 @@ unsafe extern "system" fn popover_wndproc(
             LRESULT(0)
         }
         WM_LBUTTONUP => {
-            if st.dragging_vol {
+            if st.dragging_bright || st.dragging_vol {
+                st.dragging_bright = false;
                 st.dragging_vol = false;
                 let _ = ReleaseCapture();
             }
@@ -870,6 +919,14 @@ unsafe extern "system" fn popover_wndproc(
     }
 }
 
+fn apply_brightness_from_x(st: &mut PopoverState, tr: D2D_RECT_F, x: f32) {
+    let frac = ((x - tr.left) / (tr.right - tr.left).max(1.0)).clamp(0.0, 1.0);
+    let pct = (frac * 100.0).round() as u32;
+    if system_status::set_display_brightness(pct) {
+        st.status.brightness_percent = Some(pct);
+    }
+}
+
 fn apply_volume_from_x(st: &mut PopoverState, tr: D2D_RECT_F, x: f32) {
     let frac = ((x - tr.left) / (tr.right - tr.left).max(1.0)).clamp(0.0, 1.0);
     if system_status::set_audio_volume(frac) {
@@ -899,11 +956,6 @@ unsafe fn run_action(hwnd: HWND, st: &mut PopoverState, action: PopAction) {
             st.visible = false;
             let _ = ShowWindow(hwnd, SW_HIDE);
             let _ = shortcut_resolver::launch_target("ms-settings:display", "");
-        }
-        PopAction::OpenSoundSettings => {
-            st.visible = false;
-            let _ = ShowWindow(hwnd, SW_HIDE);
-            let _ = shortcut_resolver::launch_target("ms-settings:sound", "");
         }
         PopAction::OpenBatterySettings => {
             st.visible = false;
@@ -969,9 +1021,52 @@ unsafe fn run_action(hwnd: HWND, st: &mut PopoverState, action: PopAction) {
                 let _ = shortcut_resolver::launch_target(&tgt, &args);
             }
         }
-        PopAction::Close => {
-            st.visible = false;
-            let _ = ShowWindow(hwnd, SW_HIDE);
+    }
+}
+
+unsafe fn draw_mini_wifi(rt: &ID2D1DCRenderTarget, cx: f32, cy: f32, c: D2D1_COLOR_F) {
+    if let Ok(b) = rt.CreateSolidColorBrush(&c, None) {
+        rt.FillEllipse(&D2D1_ELLIPSE { point: D2D_POINT_2F { x: cx, y: cy + 3.4 }, radiusX: 1.3, radiusY: 1.3 }, &b);
+        for rad in [3.8_f32, 6.4_f32] {
+            let a0 = -std::f32::consts::FRAC_PI_4 - 0.1;
+            let a1 = -3.0 * std::f32::consts::FRAC_PI_4 + 0.1;
+            for s in 0..5 {
+                let ang0 = a1 + (a0 - a1) * (s as f32 / 5.0);
+                let ang1 = a1 + (a0 - a1) * ((s + 1) as f32 / 5.0);
+                rt.DrawLine(
+                    D2D_POINT_2F { x: cx + ang0.cos() * rad, y: cy + 3.6 + ang0.sin() * rad },
+                    D2D_POINT_2F { x: cx + ang1.cos() * rad, y: cy + 3.6 + ang1.sin() * rad },
+                    &b,
+                    1.3,
+                    None,
+                );
+            }
+        }
+    }
+}
+
+unsafe fn draw_mini_bt(rt: &ID2D1DCRenderTarget, cx: f32, cy: f32, c: D2D1_COLOR_F) {
+    if let Ok(b) = rt.CreateSolidColorBrush(&c, None) {
+        rt.DrawLine(D2D_POINT_2F { x: cx, y: cy - 6.0 }, D2D_POINT_2F { x: cx, y: cy + 6.0 }, &b, 1.3, None);
+        rt.DrawLine(D2D_POINT_2F { x: cx, y: cy - 6.0 }, D2D_POINT_2F { x: cx + 3.8, y: cy - 2.6 }, &b, 1.3, None);
+        rt.DrawLine(D2D_POINT_2F { x: cx + 3.8, y: cy - 2.6 }, D2D_POINT_2F { x: cx - 3.4, y: cy + 2.8 }, &b, 1.3, None);
+        rt.DrawLine(D2D_POINT_2F { x: cx, y: cy + 6.0 }, D2D_POINT_2F { x: cx + 3.8, y: cy + 2.6 }, &b, 1.3, None);
+        rt.DrawLine(D2D_POINT_2F { x: cx + 3.8, y: cy + 2.6 }, D2D_POINT_2F { x: cx - 3.4, y: cy - 2.8 }, &b, 1.3, None);
+    }
+}
+
+unsafe fn draw_mini_sun(rt: &ID2D1DCRenderTarget, cx: f32, cy: f32, c: D2D1_COLOR_F) {
+    if let Ok(b) = rt.CreateSolidColorBrush(&c, None) {
+        rt.FillEllipse(&D2D1_ELLIPSE { point: D2D_POINT_2F { x: cx, y: cy }, radiusX: 3.1, radiusY: 3.1 }, &b);
+        for i in 0..8 {
+            let a = (i as f32) * std::f32::consts::FRAC_PI_4;
+            rt.DrawLine(
+                D2D_POINT_2F { x: cx + a.cos() * 4.7, y: cy + a.sin() * 4.7 },
+                D2D_POINT_2F { x: cx + a.cos() * 6.8, y: cy + a.sin() * 6.8 },
+                &b,
+                1.25,
+                None,
+            );
         }
     }
 }
