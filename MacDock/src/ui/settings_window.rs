@@ -797,7 +797,7 @@ unsafe fn paint_settings(hwnd: HWND, state: &mut SettingsState) {
         draw_text(&rt, "MacDock", rect(20.0, 32.0, SIDEBAR_W - 12.0, 58.0), fmt, text_primary);
     }
     if let Some(fmt) = &state.fmt_small {
-        draw_text(&rt, "v2.0.0 · macOS for Win 11", rect(20.0, 56.0, SIDEBAR_W - 12.0, 72.0), fmt, text_muted);
+        draw_text(&rt, "v2.1.0 · macOS for Win 11", rect(20.0, 56.0, SIDEBAR_W - 12.0, 72.0), fmt, text_muted);
     }
 
     // Sidebar tabs
@@ -1007,11 +1007,19 @@ unsafe fn paint_settings(hwnd: HWND, state: &mut SettingsState) {
         }
         Tab::Displays => {
             draw_section_label(&ctx, "MONITOR PLACEMENT (PER-MONITOR DPI AWARE)", cx, &mut y, cw);
-            let rows = 1 + state.monitors.len();
+            let rows = 2 + state.monitors.len();
             fill_card(&ctx, rect(cx, y, cx + cw, y + rows as f32 * 48.0));
             draw_radio_row(
                 &ctx, &mut state.hits, cx, y, cw,
-                "Primary Display (Automatically follows system primary)",
+                "All Monitors (Show Menu Bar & Dock on every display)",
+                matches!(cfg.monitor, MonitorTarget::All),
+                HitAction::SetMonitor(MonitorTarget::All),
+                true,
+            );
+            y += 48.0;
+            draw_radio_row(
+                &ctx, &mut state.hits, cx, y, cw,
+                "Primary Display Only",
                 matches!(cfg.monitor, MonitorTarget::Primary),
                 HitAction::SetMonitor(MonitorTarget::Primary),
                 !state.monitors.is_empty(),
@@ -1039,7 +1047,7 @@ unsafe fn paint_settings(hwnd: HWND, state: &mut SettingsState) {
             draw_section_label(&ctx, "MACDOCK FOR WINDOWS 11", cx, &mut y, cw);
             fill_card(&ctx, rect(cx, y, cx + cw, y + 122.0));
             if let Some(fmt) = ctx.fmt_body {
-                draw_text(&rt, "MacDock v2.0.0 (Native Rust + Direct2D + Win32 API)", rect(cx + 16.0, y + 10.0, cx + cw - 16.0, y + 36.0), fmt, text_primary);
+                draw_text(&rt, "MacDock v2.1.0 (Native Rust + Direct2D + Win32 API)", rect(cx + 16.0, y + 10.0, cx + cw - 16.0, y + 36.0), fmt, text_primary);
             }
             if let Some(fmt) = ctx.fmt_small {
                 let startup_status = if startup_manager::is_startup_enabled() { "Enabled" } else { "Disabled" };

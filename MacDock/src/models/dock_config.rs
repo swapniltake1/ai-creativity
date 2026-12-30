@@ -64,6 +64,7 @@ impl TaskbarMode {
 pub enum MonitorTarget {
     #[default]
     Primary,
+    All,
     Index { index: usize },
     Device { name: String },
 }

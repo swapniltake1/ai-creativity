@@ -97,7 +97,7 @@ pub fn select_target_monitor(target: &MonitorTarget, monitors: &[MonitorInfo]) -
     }
 
     match target {
-        MonitorTarget::Primary => monitors
+        MonitorTarget::Primary | MonitorTarget::All => monitors
             .iter()
             .find(|m| m.is_primary)
             .cloned()

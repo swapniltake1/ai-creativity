@@ -1,6 +1,6 @@
 [package]
 name = "macdock"
-version = "2.0.0"
+version = "2.1.0"
 edition = "2021"
 authors = ["MacDock Contributors"]
 description = "Lightweight native macOS-style Dock for Windows 11"
