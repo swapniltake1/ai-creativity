@@ -17,6 +17,7 @@ pub struct DockAppBar {
     registered: bool,
     last_edge: DockPosition,
     last_thickness_px: i32,
+    last_rect: RECT,
 }
 
 impl DockAppBar {
@@ -26,6 +27,7 @@ impl DockAppBar {
             registered: false,
             last_edge: DockPosition::Bottom,
             last_thickness_px: 0,
+            last_rect: RECT::default(),
         }
     }
 
@@ -84,16 +86,42 @@ impl DockAppBar {
             };
             let _ = SHAppBarMessage(ABM_QUERYPOS, &mut abd);
 
-            // Re-enforce desired thickness after Windows adjusts for any existing appbars.
+            // Always snap flush to the monitor's physical edge so an exiting/auto-hiding
+            // Shell_TrayWnd or Shell_SecondaryTrayWnd can never push our AppBar inward
+            // and create a blank gap above the Dock on external monitors.
             match position {
-                DockPosition::Bottom => abd.rc.top = abd.rc.bottom - thickness,
-                DockPosition::Left => abd.rc.right = abd.rc.left + thickness,
-                DockPosition::Right => abd.rc.left = abd.rc.right - thickness,
+                DockPosition::Bottom => {
+                    abd.rc.left = monitor.bounds.left;
+                    abd.rc.right = monitor.bounds.right;
+                    abd.rc.bottom = monitor.bounds.bottom;
+                    abd.rc.top = abd.rc.bottom - thickness;
+                }
+                DockPosition::Left => {
+                    abd.rc.top = monitor.bounds.top;
+                    abd.rc.bottom = monitor.bounds.bottom;
+                    abd.rc.left = monitor.bounds.left;
+                    abd.rc.right = abd.rc.left + thickness;
+                }
+                DockPosition::Right => {
+                    abd.rc.top = monitor.bounds.top;
+                    abd.rc.bottom = monitor.bounds.bottom;
+                    abd.rc.right = monitor.bounds.right;
+                    abd.rc.left = abd.rc.right - thickness;
+                }
             }
             let _ = SHAppBarMessage(ABM_SETPOS, &mut abd);
 
+            // Verify Windows kept our AppBar flush against the edge; if an exiting
+            // Shell_SecondaryTrayWnd still stole the bottom 48px, retry once immediately.
+            if position == DockPosition::Bottom && abd.rc.bottom != monitor.bounds.bottom {
+                abd.rc.bottom = monitor.bounds.bottom;
+                abd.rc.top = abd.rc.bottom - thickness;
+                let _ = SHAppBarMessage(ABM_SETPOS, &mut abd);
+            }
+
             self.last_edge = position;
             self.last_thickness_px = thickness;
+            self.last_rect = abd.rc;
             tracing::info!(
                 "AppBar reserved edge={:?} rect=({}, {})->({}, {})",
                 position,
@@ -108,6 +136,22 @@ impl DockAppBar {
 
     pub fn last_thickness_px(&self) -> i32 {
         self.last_thickness_px
+    }
+
+    pub fn last_rect(&self) -> RECT {
+        self.last_rect
+    }
+
+    /// Re-snaps the AppBar if Windows or an exiting taskbar shifted it off the edge.
+    pub fn is_flush_with(&self, monitor: &MonitorInfo, position: DockPosition, thickness_px: i32) -> bool {
+        if !self.registered || self.last_thickness_px != thickness_px {
+            return false;
+        }
+        match position {
+            DockPosition::Bottom => self.last_rect.bottom == monitor.bounds.bottom && self.last_rect.top == monitor.bounds.bottom - thickness_px,
+            DockPosition::Left => self.last_rect.left == monitor.bounds.left && self.last_rect.right == monitor.bounds.left + thickness_px,
+            DockPosition::Right => self.last_rect.right == monitor.bounds.right && self.last_rect.left == monitor.bounds.right - thickness_px,
+        }
     }
 
     /// Removes the AppBar reservation so Windows immediately reclaims the full screen.
@@ -125,6 +169,7 @@ impl DockAppBar {
         }
         self.registered = false;
         self.last_thickness_px = 0;
+        self.last_rect = RECT::default();
         tracing::info!("AppBar reservation released");
     }
 }

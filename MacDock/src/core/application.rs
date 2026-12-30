@@ -78,6 +78,7 @@ const TIMER_ANIMATION: usize = 1;
 const TIMER_REFRESH_DEBOUNCE: usize = 2;
 const TIMER_RECYCLE_BIN_CHECK: usize = 3;
 const TIMER_STATUS_TICK: usize = 4;
+const TIMER_APPBAR_SETTLE: usize = 5;
 
 const HOTKEY_SPOTLIGHT: i32 = 1; // Alt+Space
 const HOTKEY_TOGGLE_MODE: i32 = 2; // Ctrl+Alt+M
@@ -373,6 +374,11 @@ impl DockAppState {
         self.sync_menu_bar(&cfg);
         self.sync_status_pill(&cfg);
         self.sync_extra_displays(&cfg);
+        if effective_mode == TaskbarMode::HideNative {
+            unsafe {
+                SetTimer(self.hwnd, TIMER_APPBAR_SETTLE, 800, None);
+            }
+        }
 
         // Update auto-hide target.
         self.animator.target_hide = if cfg.auto_hide && !self.interaction.hovering {
@@ -408,7 +414,7 @@ impl DockAppState {
                 screen_h_dip,
             );
             let thickness_px = (self.layout.bar_height_dip * scale_f).ceil() as i32;
-            if !self.appbar.is_registered() || self.appbar.last_thickness_px() != thickness_px {
+            if !self.appbar.is_flush_with(&self.active_monitor, cfg.position, thickness_px) {
                 self.appbar.reserve(&self.active_monitor, cfg.position, thickness_px);
             }
         } else {
@@ -968,6 +974,10 @@ pub fn run(open_settings_on_start: bool, is_startup_launch: bool) -> i32 {
         SetTimer(hwnd, TIMER_RECYCLE_BIN_CHECK, 15_000, None);
         // Lightweight 2s clock/Wi-Fi/Volume/Battery refresh (only executes when pill is visible in Mode B).
         SetTimer(hwnd, TIMER_STATUS_TICK, 2_000, None);
+        // One-shot settle pass so secondary monitor AppBars snap flush after Explorer auto-hide finishes.
+        if cfg_snap.taskbar_mode == TaskbarMode::HideNative {
+            SetTimer(hwnd, TIMER_APPBAR_SETTLE, 800, None);
+        }
 
         if open_settings_on_start {
             state.open_settings();
@@ -1173,6 +1183,29 @@ unsafe extern "system" fn dock_wndproc(
                     if nonempty != state.last_recycle_nonempty {
                         state.last_recycle_nonempty = nonempty;
                         state.renderer.icons.invalidate("__macdock_trash__");
+                        state.render_frame();
+                    }
+                }
+                TIMER_APPBAR_SETTLE => {
+                    let _ = KillTimer(hwnd, TIMER_APPBAR_SETTLE);
+                    let cfg = state.config.lock().unwrap().clone();
+                    if cfg.taskbar_mode == TaskbarMode::HideNative && cfg.visible {
+                        state.refresh_monitors();
+                        let scale_f = state.active_monitor.scale_factor();
+                        let th = (state.layout.bar_height_dip * scale_f).ceil() as i32;
+                        if state.active_monitor.work_area.bottom != state.active_monitor.bounds.bottom - th {
+                            state.appbar.reserve(&state.active_monitor, cfg.position, th);
+                        }
+                        for idx in 0..state.extra_displays.len() {
+                            let b = state.extra_displays[idx].monitor.bounds;
+                            let wa = state.extra_displays[idx].monitor.work_area;
+                            let sc = state.extra_displays[idx].monitor.scale_factor();
+                            let ex_th = (state.extra_displays[idx].layout.bar_height_dip * sc).ceil() as i32;
+                            if wa.bottom != b.bottom - ex_th {
+                                let mon = state.extra_displays[idx].monitor.clone();
+                                state.extra_displays[idx].appbar.reserve(&mon, cfg.position, ex_th);
+                            }
+                        }
                         state.render_frame();
                     }
                 }
@@ -1387,8 +1420,13 @@ unsafe extern "system" fn dock_wndproc(
             LRESULT(0)
         }
         WM_MACDOCK_APPBAR_CALLBACK => {
-            // Re-render position cleanly whenever Windows notifies our AppBar of layout changes.
+            // Re-verify AppBar flush positioning whenever Windows notifies of layout changes.
+            let cfg = state.config.lock().unwrap().clone();
             state.refresh_monitors();
+            if cfg.taskbar_mode == TaskbarMode::HideNative && cfg.visible {
+                state.sync_appbar(&cfg);
+                state.sync_extra_displays(&cfg);
+            }
             state.render_frame();
             LRESULT(0)
         }
@@ -1672,6 +1710,7 @@ unsafe extern "system" fn dock_wndproc(
             let _ = KillTimer(hwnd, TIMER_REFRESH_DEBOUNCE);
             let _ = KillTimer(hwnd, TIMER_RECYCLE_BIN_CHECK);
             let _ = KillTimer(hwnd, TIMER_STATUS_TICK);
+            let _ = KillTimer(hwnd, TIMER_APPBAR_SETTLE);
             if let Some(mb) = &mut state.menu_bar {
                 mb.release_top_appbar();
             }

@@ -17,7 +17,7 @@ use crate::dock::magnification::{compute_layout, hit_test_icon, DockLayout};
 use crate::dock::menu_bar::MacMenuBar;
 use crate::dock::renderer::DockRenderer;
 use crate::models::{DockConfig, DockItem, DockPosition, MonitorInfo, TaskbarMode};
-use crate::windows::appbar::DockAppBar;
+use crate::windows::appbar::{DockAppBar, WM_MACDOCK_APPBAR_CALLBACK};
 use crate::windows::system_status::SystemStatus;
 
 pub const WM_MACDOCK_EXTRA_MOVE: u32 = WM_APP + 90;
@@ -165,7 +165,7 @@ impl ExtraDisplay {
 
         if wants_bottom_bar {
             let thickness_px = (self.layout.bar_height_dip * scale).ceil() as i32;
-            if !self.appbar.is_registered() || self.appbar.last_thickness_px() != thickness_px {
+            if !self.appbar.is_flush_with(&self.monitor, cfg.position, thickness_px) {
                 self.appbar.reserve(&self.monitor, cfg.position, thickness_px);
             }
         } else {
@@ -289,6 +289,10 @@ unsafe extern "system" fn secondary_dock_wndproc(
         }
         WM_LBUTTONUP => {
             let _ = PostMessageW(meta.primary_hwnd, WM_MACDOCK_EXTRA_CLICK, WPARAM(meta.index), lparam);
+            LRESULT(0)
+        }
+        WM_MACDOCK_APPBAR_CALLBACK => {
+            let _ = PostMessageW(meta.primary_hwnd, WM_MACDOCK_APPBAR_CALLBACK, wparam, lparam);
             LRESULT(0)
         }
         WM_RBUTTONUP => {
