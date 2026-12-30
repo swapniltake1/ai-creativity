@@ -42,17 +42,19 @@ All **19/19** tests passed (0 failed, 0 ignored, 0 compiler warnings):
   - `HIDDEN: MacDockLaunchpadWindow` — Launchpad grid overlay ready on click
   - `HIDDEN: MacDockMacPopoverWindow` — Control Center / Wi-Fi / Battery / Calendar / Spotlight ready
 - **Clean compilation:** `cargo check --all-targets` and `cargo build --release --bin MacDock` completed with **0 errors, 0 warnings**.
+- **External monitor AppBar alignment:** Verified `\\.\DISPLAY2` work area `(0,-1080)->(1920,-64)` (48px gap eliminated) and `AppBar reserved edge=Bottom rect=(0, -64)->(1920, 0)`.
+- **Unified macOS squircle icons:** Verified visually across all 18 Dock items (`docs/screenshots/v22-dock-mac-icons.png`, `docs/screenshots/v22-dual-monitor.jpg`).
 
 ## 3. Measured Build & Memory Profile
 
 | Metric | v2.2.0 Measured |
 |--------|-----------------|
-| Executable Size (`MacDock.exe`) | **1.36 MB** (`1,425,920` bytes) |
-| Installer Size (`MacDock-Setup.exe`) | **2.54 MB** (`2,666,978` bytes) |
+| Executable Size (`MacDock.exe`) | **1.36 MB** (`target/release/MacDock.exe`) |
+| Installer Size (`MacDock-Setup.exe`) | **2.54 MB** (`dist/MacDock-Setup.exe`) |
 | Live Dual-Monitor RAM (Working Set) | **61.91 MB** |
 | Live Dual-Monitor RAM (Private Bytes) | **42.52 MB** |
-| `MacDock.exe` SHA-256 | `28742447731F1123081505999AC0F44DA826DF2436FE808801FF9CB477350316` |
-| `MacDock-Setup.exe` SHA-256 | `BEBFBF0600FCD1F0FA738446B797AE7B233DBF3808D34816F6F69887AADC0B29` |
+| `MacDock.exe` SHA-256 | `DFC285E55A57B6E6FB423B7716774DC23CBAD181FE61B91085B98B1BB15E65E5` |
+| `MacDock-Setup.exe` SHA-256 | `838DAE82B0DD20E02E1DC14F1AA0BD9DBFE47451ADB9EF974EB552EFBF5D67EC` |
 
 ## 4. Not Executed / Known Limitations
 

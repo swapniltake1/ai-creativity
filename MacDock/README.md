@@ -4,33 +4,48 @@
 
 **A lightweight, native Rust macOS Big Sur / Sequoia-style Dock, Top Menu Bar, and Control Center for Windows 11.**
 
-[![Platform](https://img.shields.io/badge/Platform-Windows%2011%20x64-0078D4?style=flat-square&logo=windows11&logoColor=white)](https://github.com/swapniltake1/ai-creativity/releases/tag/v1.0.0)
+[![Platform](https://img.shields.io/badge/Platform-Windows%2011%20x64-0078D4?style=flat-square&logo=windows11&logoColor=white)](https://github.com/swapniltake1/ai-creativity/releases/tag/v2.2.0)
 [![Language](https://img.shields.io/badge/Built%20with-Rust%20%2B%20Direct2D-DEA584?style=flat-square&logo=rust&logoColor=black)](https://www.rust-lang.org/)
-[![Release](https://img.shields.io/badge/Release-v2.1.0-2EA043?style=flat-square)](https://github.com/swapniltake1/ai-creativity/releases/tag/v2.1.0)
+[![Release](https://img.shields.io/badge/Release-v2.2.0-2EA043?style=flat-square)](https://github.com/swapniltake1/ai-creativity/releases/tag/v2.2.0)
 [![License](https://img.shields.io/badge/License-MIT-blue?style=flat-square)](#license)
 
-[Download Installer (`MacDock-Setup.exe`)](https://github.com/swapniltake1/ai-creativity/releases/download/v2.1.0/MacDock-Setup.exe) · [Download Portable (`MacDock.exe`)](https://github.com/swapniltake1/ai-creativity/releases/download/v2.1.0/MacDock.exe) · [Installation Guide](docs/INSTALLATION.md) · [Taskbar Recovery](docs/TASKBAR_RECOVERY.md)
+[Download Installer (`MacDock-Setup.exe`)](https://github.com/swapniltake1/ai-creativity/releases/download/v2.2.0/MacDock-Setup.exe) · [Direct HTTPS Link](https://raw.githubusercontent.com/swapniltake1/ai-creativity/main/releases/v2.2.0/MacDock-Setup.exe) · [Portable (`MacDock.exe`)](https://github.com/swapniltake1/ai-creativity/releases/download/v2.2.0/MacDock.exe) · [Installation](docs/INSTALLATION.md) · [Recovery](docs/TASKBAR_RECOVERY.md) · [Privacy](docs/PRIVACY.md)
 
 </div>
 
 ---
 
-## Screenshots
+## Screenshots (`v2.2.0`)
 
-### Full Desktop — macOS Top Menu Bar & Floating Dock
-![MacDock Desktop Overview](docs/screenshots/macdock-desktop.jpg)
+### Dual-Monitor Setup — Top Menu Bar on Primary Only, Dock Mirrored Flush on Both Displays
+![MacDock Dual-Monitor Setup](docs/screenshots/v22-dual-monitor.jpg)
 
-### Native Control Center — Live Display Brightness, Volume, Wi-Fi & Theme Toggle
-![MacDock Control Center](docs/screenshots/macdock-control-center.jpg)
+### Unified macOS Big Sur / Sequoia Squircle Icon Lineup
+![MacDock Unified macOS Icons](docs/screenshots/v22-dock-mac-icons.png)
+<sub>Finder (File Explorer), Launchpad, Edge, Chrome, Copilot, Outlook, VS Code, Terminal, Notes (Notepad), Photos, Snipping Tool, Calculator, Microsoft Store, live-hands Clock, Settings, squircle-wrapped Antigravity, Downloads Stack & frosted-silver Trash Can</sub>
 
-### Dock Close-Up & Wi-Fi Popover
+### Primary & Secondary Displays
 <table>
   <tr>
-    <td width="68%" align="center">
-      <img src="docs/screenshots/macdock-dock-closeup.png" alt="MacDock Icon Lineup Close-Up" />
-      <br /><sub>Floating frosted-glass Dock with Launchpad, Copilot, Outlook, Photos, Snipping Tool, Calculator, Store, Clock, Settings & Recycle Bin</sub>
+    <td width="50%" align="center">
+      <img src="docs/screenshots/v22-primary-desktop.jpg" alt="MacDock Primary Monitor" />
+      <br /><sub>Primary monitor with Top Menu Bar & floating Dock</sub>
     </td>
-    <td width="32%" align="center">
+    <td width="50%" align="center">
+      <img src="docs/screenshots/v22-secondary-monitor.jpg" alt="MacDock Secondary Monitor" />
+      <br /><sub>Secondary monitor — clean floating Dock only (no Menu Bar, zero gap)</sub>
+    </td>
+  </tr>
+</table>
+
+### Native Control Center & Wi-Fi Scanner
+<table>
+  <tr>
+    <td width="64%" align="center">
+      <img src="docs/screenshots/v2-control-center-media.png" alt="MacDock Control Center with Media Controls" />
+      <br /><sub>Live Display Brightness, Sound slider & global Now Playing controls</sub>
+    </td>
+    <td width="36%" align="center">
       <img src="docs/screenshots/macdock-wifi-popover.png" alt="MacDock Wi-Fi Popover" />
       <br /><sub>Live Wi-Fi scanner popover (Native Wifi API)</sub>
     </td>
@@ -58,7 +73,10 @@ Most Windows Dock apps either rely on Electron/WebView2 (150–300 MB RAM) or br
 - Single-click launch, activate, or minimize-if-active (configurable).
 - Right-click context menu: Open, New Window, multi-window switcher, Pin/Unpin, Open File Location, Properties, Close Window, Quit Application, Dock Settings, and Restore Windows Taskbar.
 - Drag-and-drop `.exe`/`.lnk` pinning and drag-to-reorder pinned icons.
-- Custom crisp Direct2D macOS squircle icons for **Launchpad**, **Copilot**, **Outlook**, **Terminal**, **Photos**, **Snipping Tool**, **Calculator**, **Microsoft Store**, **Clock**, and **Settings**.
+- Custom crisp Direct2D macOS Big Sur / Sequoia squircle icons across **every** Dock item — **Finder** (File Explorer), **Launchpad**, **Edge**, **Chrome**, **Copilot**, **Outlook**, **VS Code**, **Terminal**, **Notes** (Notepad), **Photos**, **Snipping Tool**, **Calculator**, **Microsoft Store**, live-hands **Clock**, **Settings**, **Downloads Stack**, and frosted-silver **Trash Can** (with automatic glossy squircle wrapping for all third-party running apps).
+- **Live DWM window preview thumbnails (`DwmRegisterThumbnail`)** on hover with click-to-activate and quick-close (`×`).
+- **Downloads Stack** popover next to Trash showing the 8 most recent downloads with file badges and one-click open.
+- **Smart full-screen auto-hide** for videos, F11 browsers, and games (per monitor).
 
 ### macOS Top Menu Bar (`ABE_TOP` AppBar)
 - Reserves 28 DIPs cleanly at the top edge so maximized windows never overlap it.
@@ -88,37 +106,39 @@ Most Windows Dock apps either rely on Electron/WebView2 (150–300 MB RAM) or br
 
 ## Measured Performance
 
-Measured on Windows 11 Pro (`10.0.26300`, x64, 1920×1080 @ 125% DPI):
+Measured on Windows 11 Pro (`10.0.26300`, x64 — Dual Monitor: `\\.\DISPLAY1` 1920×1080 @ 125% DPI, `\\.\DISPLAY2` 1920×1080 @ 100% DPI):
 
 | Metric | Measured Result |
 |--------|-----------------|
-| `MacDock.exe` (portable binary) | **1.29 MB** |
-| `MacDock-Setup.exe` (installer) | **2.52 MB** |
-| Idle RAM (Dock only, Working Set / Private) | **42.5 MB / 16.0 MB** |
-| Idle RAM (Dock + Menu Bar + Popovers, WS / Private) | **52–53 MB / 28–31 MB** |
+| `MacDock.exe` (portable binary) | **1.36 MB** |
+| `MacDock-Setup.exe` (installer) | **2.54 MB** |
+| Idle RAM (single monitor, Working Set / Private) | **42.5 MB / 16.0 MB** |
+| Live Dual-Monitor RAM (Dock + Menu Bar + Popovers, WS / Private) | **~61.9 MB / ~42.5 MB** |
 | Steady-State Idle CPU | **~0.00%** |
-| Automated Tests (`cargo test`) | **16 / 16 passing** |
+| Automated Tests (`cargo test`) | **19 / 19 passing** |
 
 ---
 
 ## Quick Start
 
-### What's New in v2.1.0
-- **All Monitors Support:** Mirror the **floating Dock** across every connected display with independent **Per-Monitor DPI** scaling and AppBar reservation, while keeping the **Top Menu Bar** cleanly on your primary monitor (**Settings → Displays → All Monitors**).
-- **Clean Menu Bar & Control Center:** Live Display Brightness, Sound Volume, Now Playing Media controls, Wi-Fi scanner, Battery, Calendar, Spotlight (`Alt+Space`), Launchpad grid, and scrollable Pinned Apps.
-- **Full-Screen macOS Launchpad Grid:** Clicking the **Launchpad** icon opens a translucent 7-column app grid overlay with instant keyboard search (`Esc` or click outside to close).
-- **Now Playing Media Controls:** Added `⏮` · `⏯` · `⏭` media control card in **Control Center** (controls Spotify, YouTube in Chrome/Edge, VLC, and Media Player).
-- **Global Keyboard Shortcuts:** `Alt+Space` for **Spotlight Search**, `Ctrl+Alt+M` to toggle **Mode A ↔ Mode B**, and `Ctrl+Alt+R` for instant **Taskbar Recovery**.
-- **Scrollable Pinned Apps Tab:** Mouse-wheel scrolling + Prev/Next pagination in **Settings → Pinned Apps**.
-- **GitHub Actions CI/CD:** Automated Windows build, test, and release packaging workflow.
+### What's New in v2.2.0
+- **Unified macOS Squircle Icons:** Every Dock item now shares the exact same Big Sur / Sequoia squircle style (Finder, Launchpad, Edge, Chrome, Copilot, Outlook, VS Code, Terminal, Notes, Photos, Snipping Tool, Calculator, Store, live-hands Clock, Settings, Downloads Stack, Trash Can, and glossy squircle-wrapped third-party apps).
+- **External Monitor AppBar Fix:** Dock AppBars always snap flush to each monitor's bottom edge with a settle re-check so no gap appears above the Dock on external monitors.
+- **Smart Full-Screen Auto-Hide:** Automatically hides the Dock and Top Menu Bar on any monitor running a full-screen video, F11 browser, or game.
+- **Live Window Preview Thumbnails:** GPU-composited `DwmRegisterThumbnail` hover strip with click-to-activate and quick-close (`×`).
+- **Downloads Stack:** Frosted recent-downloads popover next to Recycle Bin (top 8 files with extension badges, relative timestamps, and one-click open).
+- **Continuous Launch Bounce & Drag-to-Reorder Displacement:** Repeats gentle launch hops until the app opens; neighboring pinned icons visually slide aside while dragging.
+- **Expanded Top Menu Bar Actions:** `File`, `Edit`, `View`, and `Window` wired to real active-window shortcuts (`Ctrl+N/O/S/W/Y/F`, Zoom, `F11`, Minimize, Maximize/Restore, Tile Left/Right, `Alt+Tab`).
+- **Per-Monitor Secondary Dock Filter:** Optional toggle in **Settings → Displays** to filter secondary Docks to apps open on that display (Top Menu Bar stays on primary only).
+- **Live Auto Dark/Light Theme Sync:** Updates immediately when Windows 11 switches light/dark mode.
 
 ### Option 1 — Installer (Recommended)
-1. Download **[MacDock-Setup.exe](https://github.com/swapniltake1/ai-creativity/releases/download/v2.1.0/MacDock-Setup.exe)** from the `v2.1.0` release.
+1. Download **[MacDock-Setup.exe](https://github.com/swapniltake1/ai-creativity/releases/download/v2.2.0/MacDock-Setup.exe)** (or [direct redirect-free link](https://raw.githubusercontent.com/swapniltake1/ai-creativity/main/releases/v2.2.0/MacDock-Setup.exe)) from the `v2.2.0` release.
 2. Run the installer (per-user install to `%LOCALAPPDATA%\Programs\MacDock`, **no admin required**).
 3. Launch MacDock — automatic startup on Windows sign-in is enabled by default and can be toggled in **Settings → General**.
 
 ### Option 2 — Portable
-Download **[MacDock.exe](https://github.com/swapniltake1/ai-creativity/releases/download/v2.1.0/MacDock.exe)** and run it from any folder.
+Download **[MacDock.exe](https://github.com/swapniltake1/ai-creativity/releases/download/v2.2.0/MacDock.exe)** and run it from any folder.
 
 ### CLI Flags
 
@@ -176,6 +196,8 @@ ISCC.exe installer\MacDock.iss
 - [Uninstallation Guide](docs/UNINSTALLATION.md)
 - [Windows Taskbar Recovery Guide](docs/TASKBAR_RECOVERY.md)
 - [Test & Performance Report](docs/TEST_REPORT.md)
+- [Privacy Policy](docs/PRIVACY.md)
+- [Microsoft Store Assets (`store-assets/`)](docs/store-assets/)
 
 ## Security & Privacy
 
