@@ -39,7 +39,6 @@ const LP_CLASS: PCWSTR = w!("MacDockLaunchpadWindow");
 
 #[derive(Clone)]
 struct AppTile {
-    name: String,
     target: String,
     args: String,
     rect: D2D_RECT_F,
@@ -355,7 +354,6 @@ unsafe fn paint_launchpad(hwnd: HWND, st: &mut LaunchpadState) {
         );
 
         st.tiles.push(AppTile {
-            name,
             target,
             args,
             rect: r(cx - cell_w * 0.42, iy - 6.0, cx + cell_w * 0.42, iy + icon_sz + 32.0),

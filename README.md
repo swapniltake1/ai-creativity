@@ -13,7 +13,7 @@ A collection of native desktop tools, creative engineering projects, and AI-powe
 
 ## Featured Project: [MacDock](MacDock/)
 
-A lightweight, **100% native Rust + Direct2D** macOS Big Sur / Sequoia-style **Dock, Top Menu Bar, Launchpad, and Control Center** for Windows 11 x64 — complete with active-window **traffic-light controls (🔴 🟡 🟢)**, live **Display Brightness**, **Sound Volume & Media controls**, **Wi-Fi scanner**, **Battery popover**, **Month Calendar**, **Spotlight Search (`Alt+Space`)**, and custom squircle icons.
+A lightweight, **100% native Rust + Direct2D** macOS Big Sur / Sequoia-style **Dock, Top Menu Bar, Launchpad, and Control Center** for Windows 11 x64 — complete with live **Display Brightness**, **Sound Volume & Media controls**, **Wi-Fi scanner**, **Battery popover**, **Month Calendar**, **Spotlight Search (`Alt+Space`)**, and custom squircle icons.
 
 [![MacDock Desktop](MacDock/docs/screenshots/macdock-desktop.jpg)](MacDock/)
 

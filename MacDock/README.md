@@ -104,7 +104,7 @@ Measured on Windows 11 Pro (`10.0.26300`, x64, 1920×1080 @ 125% DPI):
 ## Quick Start
 
 ### What's New in v2.0.0
-- **macOS Traffic-Light Controls (🔴 🟡 🟢):** Integrated active-window Close / Minimize / Maximize-Restore buttons right in the **Top Menu Bar** (works on Chrome, VS Code, Explorer, Antigravity, and every app) plus matching traffic lights in **MacDock Settings**.
+- **macOS Traffic-Light Controls (in MacDock Settings):** Authentic red / yellow / green Close / Minimize / Maximize-Restore buttons with hover glyphs on the top-left of **MacDock Settings** (keeping the Top Menu Bar clean and authentic).
 - **Full-Screen macOS Launchpad Grid:** Clicking the **Launchpad** icon opens a translucent 7-column app grid overlay with instant keyboard search (`Esc` or click outside to close).
 - **Now Playing Media Controls:** Added `⏮` · `⏯` · `⏭` media control card in **Control Center** (controls Spotify, YouTube in Chrome/Edge, VLC, and Media Player).
 - **Global Keyboard Shortcuts:** `Alt+Space` for **Spotlight Search**, `Ctrl+Alt+M` to toggle **Mode A ↔ Mode B**, and `Ctrl+Alt+R` for instant **Taskbar Recovery**.

@@ -53,9 +53,6 @@ pub const MB_CMD_OPEN_WIFI: usize = 2011;
 pub const MB_CMD_OPEN_BATTERY: usize = 2012;
 pub const MB_CMD_OPEN_CALENDAR: usize = 2013;
 pub const MB_CMD_OPEN_SPOTLIGHT: usize = 2014;
-pub const MB_CMD_WIN_CLOSE: usize = 2020;
-pub const MB_CMD_WIN_MIN: usize = 2021;
-pub const MB_CMD_WIN_MAX: usize = 2022;
 pub const MB_CMD_REPAINT: usize = 2099;
 
 const MENUBAR_CLASS: PCWSTR = w!("MacDockMenuBarWindow");
@@ -70,9 +67,6 @@ enum MenuZone {
     View,
     Window,
     Help,
-    WinClose,
-    WinMin,
-    WinMax,
     Battery,
     Wifi,
     Search,
@@ -424,66 +418,6 @@ impl MacMenuBar {
                 draw_text(&self.rt, lbl, x + 8.0, mw - 12.0, &self.fmt_menu, fg);
                 items.push(HitItem { x0: x, x1: x + mw, zone });
                 x += mw;
-            }
-
-            // Sleek macOS Red / Yellow / Green traffic-light controls for the active window!
-            let tl_hover = matches!(hover, Some(MenuZone::WinClose | MenuZone::WinMin | MenuZone::WinMax));
-            let tl_x0 = x + 14.0;
-            let tl_bg = if is_dark { color(1.0, 1.0, 1.0, 0.08) } else { color(0.0, 0.0, 0.0, 0.05) };
-            if let Ok(pb) = self.rt.CreateSolidColorBrush(&tl_bg, None) {
-                self.rt.FillRoundedRectangle(
-                    &D2D1_ROUNDED_RECT {
-                        rect: D2D_RECT_F {
-                            left: tl_x0 - 6.0,
-                            top: 4.5,
-                            right: tl_x0 + 54.0,
-                            bottom: MENUBAR_HEIGHT_DIP - 4.5,
-                        },
-                        radiusX: 9.5,
-                        radiusY: 9.5,
-                    },
-                    &pb,
-                );
-            }
-            let lights = [
-                (tl_x0 + 4.0, color(1.0, 0.37, 0.34, 1.0), color(0.82, 0.22, 0.19, 1.0), MenuZone::WinClose),
-                (tl_x0 + 24.0, color(1.0, 0.74, 0.18, 1.0), color(0.84, 0.58, 0.08, 1.0), MenuZone::WinMin),
-                (tl_x0 + 44.0, color(0.16, 0.79, 0.25, 1.0), color(0.10, 0.62, 0.18, 1.0), MenuZone::WinMax),
-            ];
-            for (lx, fill_c, rim_c, zone) in lights {
-                if let Ok(fb) = self.rt.CreateSolidColorBrush(&fill_c, None) {
-                    self.rt.FillEllipse(
-                        &D2D1_ELLIPSE { point: D2D_POINT_2F { x: lx, y: cy }, radiusX: 5.8, radiusY: 5.8 },
-                        &fb,
-                    );
-                }
-                if let Ok(rb) = self.rt.CreateSolidColorBrush(&rim_c, None) {
-                    self.rt.DrawEllipse(
-                        &D2D1_ELLIPSE { point: D2D_POINT_2F { x: lx, y: cy }, radiusX: 5.8, radiusY: 5.8 },
-                        &rb,
-                        0.8,
-                        None,
-                    );
-                }
-                if tl_hover {
-                    if let Ok(gb) = self.rt.CreateSolidColorBrush(&color(0.18, 0.06, 0.06, 0.78), None) {
-                        match zone {
-                            MenuZone::WinClose => {
-                                self.rt.DrawLine(D2D_POINT_2F { x: lx - 2.3, y: cy - 2.3 }, D2D_POINT_2F { x: lx + 2.3, y: cy + 2.3 }, &gb, 1.15, None);
-                                self.rt.DrawLine(D2D_POINT_2F { x: lx + 2.3, y: cy - 2.3 }, D2D_POINT_2F { x: lx - 2.3, y: cy + 2.3 }, &gb, 1.15, None);
-                            }
-                            MenuZone::WinMin => {
-                                self.rt.DrawLine(D2D_POINT_2F { x: lx - 2.6, y: cy }, D2D_POINT_2F { x: lx + 2.6, y: cy }, &gb, 1.2, None);
-                            }
-                            MenuZone::WinMax => {
-                                self.rt.DrawLine(D2D_POINT_2F { x: lx - 2.6, y: cy }, D2D_POINT_2F { x: lx + 2.6, y: cy }, &gb, 1.15, None);
-                                self.rt.DrawLine(D2D_POINT_2F { x: lx, y: cy - 2.6 }, D2D_POINT_2F { x: lx, y: cy + 2.6 }, &gb, 1.15, None);
-                            }
-                            _ => {}
-                        }
-                    }
-                }
-                items.push(HitItem { x0: lx - 8.0, x1: lx + 8.0, zone });
             }
 
             // Right side (right-to-left layout matching Apple's Big Sur / Sequoia screenshots).
@@ -875,15 +809,6 @@ unsafe extern "system" fn menubar_wndproc(
                     }
                     MenuZone::File | MenuZone::Edit | MenuZone::View | MenuZone::Window | MenuZone::Help => {
                         show_popup(hwnd, ctx.dock_hwnd, screen_x, screen_y, hit.zone);
-                    }
-                    MenuZone::WinClose => {
-                        let _ = PostMessageW(ctx.dock_hwnd, WM_MACDOCK_MENUBAR_CMD, WPARAM(MB_CMD_WIN_CLOSE), LPARAM(0));
-                    }
-                    MenuZone::WinMin => {
-                        let _ = PostMessageW(ctx.dock_hwnd, WM_MACDOCK_MENUBAR_CMD, WPARAM(MB_CMD_WIN_MIN), LPARAM(0));
-                    }
-                    MenuZone::WinMax => {
-                        let _ = PostMessageW(ctx.dock_hwnd, WM_MACDOCK_MENUBAR_CMD, WPARAM(MB_CMD_WIN_MAX), LPARAM(0));
                     }
                     MenuZone::Battery => {
                         let right_px = ctx.bar_left_screen + (hit.x1 * ctx.scale) as i32;

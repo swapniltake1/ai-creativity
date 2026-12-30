@@ -35,8 +35,7 @@ use crate::dock::magnification::{
 use crate::dock::menu_bar::{
     MacMenuBar, MB_CMD_OPEN_BATTERY, MB_CMD_OPEN_CALENDAR, MB_CMD_OPEN_CC, MB_CMD_OPEN_SPOTLIGHT,
     MB_CMD_OPEN_WIFI, MB_CMD_QUIT, MB_CMD_REPAINT, MB_CMD_RESTORE_TASKBAR, MB_CMD_SETTINGS,
-    MB_CMD_TOGGLE_THEME, MB_CMD_WIN_CLOSE, MB_CMD_WIN_MAX, MB_CMD_WIN_MIN,
-    WM_MACDOCK_MENUBAR_APPBAR, WM_MACDOCK_MENUBAR_CMD,
+    MB_CMD_TOGGLE_THEME, WM_MACDOCK_MENUBAR_APPBAR, WM_MACDOCK_MENUBAR_CMD,
 };
 use crate::dock::renderer::DockRenderer;
 use crate::dock::status_tray::{StatusTrayPill, WM_MACDOCK_STATUS_MENU};
@@ -152,7 +151,6 @@ struct DockAppState {
     appbar: DockAppBar,
     system_status: SystemStatus,
     hovered_bar_action: Option<BarAction>,
-    last_active_app_hwnd: isize,
     settings_hwnd: Option<HWND>,
     tracking_leave: bool,
     anim_timer_running: bool,
@@ -218,7 +216,6 @@ impl DockAppState {
             appbar: DockAppBar::new(hwnd),
             system_status: SystemStatus::capture(),
             hovered_bar_action: None,
-            last_active_app_hwnd: 0,
             settings_hwnd: None,
             tracking_leave: false,
             anim_timer_running: false,
@@ -248,11 +245,6 @@ impl DockAppState {
         self.last_items_signature = sig;
         self.items = new_items;
         self.animator.ensure_count(self.items.len());
-        if let Some(active) = self.running_apps.iter().find(|r| r.is_active) {
-            if let Some(w) = active.primary_window() {
-                self.last_active_app_hwnd = w.hwnd;
-            }
-        }
         self.sync_active_app_to_menubar(&cfg);
         self.render_frame();
     }
@@ -1061,27 +1053,6 @@ unsafe extern "system" fn dock_wndproc(
             } else if cmd == MB_CMD_OPEN_SPOTLIGHT {
                 if let Some(pop) = &state.popover {
                     pop.toggle(PopoverKind::Spotlight, 0, 0, &state.active_monitor, &cfg);
-                }
-            } else if cmd == MB_CMD_WIN_CLOSE {
-                if state.last_active_app_hwnd != 0 {
-                    window_manager::close_window(state.last_active_app_hwnd);
-                }
-            } else if cmd == MB_CMD_WIN_MIN {
-                if state.last_active_app_hwnd != 0 {
-                    window_manager::minimize_window(state.last_active_app_hwnd);
-                }
-            } else if cmd == MB_CMD_WIN_MAX {
-                if state.last_active_app_hwnd != 0 {
-                    let h = HWND(state.last_active_app_hwnd as *mut _);
-                    let zoomed = windows::Win32::UI::WindowsAndMessaging::IsZoomed(h).as_bool();
-                    let _ = ShowWindow(
-                        h,
-                        if zoomed {
-                            windows::Win32::UI::WindowsAndMessaging::SW_RESTORE
-                        } else {
-                            windows::Win32::UI::WindowsAndMessaging::SW_MAXIMIZE
-                        },
-                    );
                 }
             } else if cmd == MB_CMD_SETTINGS {
                 state.open_settings();
