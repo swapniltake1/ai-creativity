@@ -1,0 +1,22 @@
+# Rust build files
+**/target/
+
+# Windows executables and installers
+*.exe
+*.msi
+
+# Debug and release artifacts
+**/dist/
+
+# Temporary files
+*.tmp
+*.log
+
+# IDE files
+.vscode/
+.idea/
+
+# Environment secrets
+.env
+.env.*
+!.env.example

@@ -23,12 +23,17 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use crate::core::dock_manager::{build_dock_items, pin_item, reorder_pinned, unpin_item};
 use crate::core::settings;
 use crate::dock::animation::DockAnimator;
+use crate::dock::control_center::{
+    MacPopover, PopoverKind, POP_CMD_OPEN_SETTINGS, POP_CMD_RESTORE_TASKBAR, POP_CMD_TOGGLE_THEME,
+    WM_MACDOCK_POPOVER_CMD,
+};
 use crate::dock::interactions::DockInteractionState;
 use crate::dock::magnification::{
     compute_layout, hit_test_bar_zone, hit_test_icon, BarAction, DockLayout,
 };
 use crate::dock::menu_bar::{
-    MacMenuBar, MB_CMD_QUIT, MB_CMD_REPAINT, MB_CMD_RESTORE_TASKBAR, MB_CMD_SETTINGS,
+    MacMenuBar, MB_CMD_OPEN_BATTERY, MB_CMD_OPEN_CALENDAR, MB_CMD_OPEN_CC, MB_CMD_OPEN_SPOTLIGHT,
+    MB_CMD_OPEN_WIFI, MB_CMD_QUIT, MB_CMD_REPAINT, MB_CMD_RESTORE_TASKBAR, MB_CMD_SETTINGS,
     MB_CMD_TOGGLE_THEME, WM_MACDOCK_MENUBAR_APPBAR, WM_MACDOCK_MENUBAR_CMD,
 };
 use crate::dock::renderer::DockRenderer;
@@ -133,6 +138,7 @@ struct DockAppState {
     tray: Option<TrayIcon>,
     status_pill: Option<StatusTrayPill>,
     menu_bar: Option<MacMenuBar>,
+    popover: Option<MacPopover>,
     appbar: DockAppBar,
     system_status: SystemStatus,
     hovered_bar_action: Option<BarAction>,
@@ -196,6 +202,7 @@ impl DockAppState {
             tray: None,
             status_pill: None,
             menu_bar: None,
+            popover: None,
             appbar: DockAppBar::new(hwnd),
             system_status: SystemStatus::capture(),
             hovered_bar_action: None,
@@ -713,6 +720,7 @@ pub fn run(open_settings_on_start: bool, is_startup_launch: bool) -> i32 {
         state.refresh_monitors();
         state.sync_appbar(&cfg_snap);
         state.menu_bar = MacMenuBar::new(hwnd);
+        state.popover = MacPopover::new(hwnd);
         state.sync_menu_bar(&cfg_snap);
         state.status_pill = StatusTrayPill::new(hwnd);
         state.sync_status_pill(&cfg_snap);
@@ -953,23 +961,74 @@ unsafe extern "system" fn dock_wndproc(
             }
             LRESULT(0)
         }
+        WM_MACDOCK_POPOVER_CMD => {
+            match wparam.0 {
+                POP_CMD_OPEN_SETTINGS => state.open_settings(),
+                POP_CMD_TOGGLE_THEME => {
+                    let mut cfg = state.config.lock().unwrap();
+                    cfg.theme = match cfg.theme {
+                        crate::models::ThemeMode::Dark => crate::models::ThemeMode::Light,
+                        _ => crate::models::ThemeMode::Dark,
+                    };
+                    let snap = cfg.clone();
+                    drop(cfg);
+                    let _ = configuration::save_config(&snap);
+                    state.apply_config_change();
+                }
+                POP_CMD_RESTORE_TASKBAR => {
+                    state.config.lock().unwrap().taskbar_mode = TaskbarMode::Coexist;
+                    let snap = state.config.lock().unwrap().clone();
+                    let _ = configuration::save_config(&snap);
+                    state.appbar.release();
+                    if let Some(mb) = &mut state.menu_bar {
+                        mb.release_top_appbar();
+                    }
+                    recovery::restore_taskbar_safely();
+                    state.apply_config_change();
+                }
+                _ => {}
+            }
+            LRESULT(0)
+        }
         WM_MACDOCK_MENUBAR_CMD => {
             let cmd = wparam.0;
+            let anchor_right = (lparam.0 & 0xFFFF) as i16 as i32;
+            let anchor_top = ((lparam.0 >> 16) & 0xFFFF) as i16 as i32;
+            let cfg = state.config.lock().unwrap().clone();
             if cmd == MB_CMD_REPAINT {
-                let cfg = state.config.lock().unwrap().clone();
                 if let Some(mb) = &mut state.menu_bar {
                     mb.render(&state.active_monitor, &cfg);
+                }
+            } else if cmd == MB_CMD_OPEN_CC {
+                if let Some(pop) = &state.popover {
+                    pop.toggle(PopoverKind::ControlCenter, anchor_right, anchor_top, &state.active_monitor, &cfg);
+                }
+            } else if cmd == MB_CMD_OPEN_WIFI {
+                if let Some(pop) = &state.popover {
+                    pop.toggle(PopoverKind::Wifi, anchor_right, anchor_top, &state.active_monitor, &cfg);
+                }
+            } else if cmd == MB_CMD_OPEN_BATTERY {
+                if let Some(pop) = &state.popover {
+                    pop.toggle(PopoverKind::Battery, anchor_right, anchor_top, &state.active_monitor, &cfg);
+                }
+            } else if cmd == MB_CMD_OPEN_CALENDAR {
+                if let Some(pop) = &state.popover {
+                    pop.toggle(PopoverKind::Calendar, anchor_right, anchor_top, &state.active_monitor, &cfg);
+                }
+            } else if cmd == MB_CMD_OPEN_SPOTLIGHT {
+                if let Some(pop) = &state.popover {
+                    pop.toggle(PopoverKind::Spotlight, 0, 0, &state.active_monitor, &cfg);
                 }
             } else if cmd == MB_CMD_SETTINGS {
                 state.open_settings();
             } else if cmd == MB_CMD_TOGGLE_THEME {
-                let mut cfg = state.config.lock().unwrap();
-                cfg.theme = match cfg.theme {
+                let mut c = state.config.lock().unwrap();
+                c.theme = match c.theme {
                     crate::models::ThemeMode::Dark => crate::models::ThemeMode::Light,
                     _ => crate::models::ThemeMode::Dark,
                 };
-                let snap = cfg.clone();
-                drop(cfg);
+                let snap = c.clone();
+                drop(c);
                 let _ = configuration::save_config(&snap);
                 state.apply_config_change();
             } else if cmd == MB_CMD_RESTORE_TASKBAR {

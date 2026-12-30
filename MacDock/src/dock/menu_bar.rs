@@ -48,6 +48,11 @@ pub const MB_CMD_SETTINGS: usize = 2001;
 pub const MB_CMD_TOGGLE_THEME: usize = 2002;
 pub const MB_CMD_RESTORE_TASKBAR: usize = 2003;
 pub const MB_CMD_QUIT: usize = 2004;
+pub const MB_CMD_OPEN_CC: usize = 2010;
+pub const MB_CMD_OPEN_WIFI: usize = 2011;
+pub const MB_CMD_OPEN_BATTERY: usize = 2012;
+pub const MB_CMD_OPEN_CALENDAR: usize = 2013;
+pub const MB_CMD_OPEN_SPOTLIGHT: usize = 2014;
 pub const MB_CMD_REPAINT: usize = 2099;
 
 const MENUBAR_CLASS: PCWSTR = w!("MacDockMenuBarWindow");
@@ -805,14 +810,28 @@ unsafe extern "system" fn menubar_wndproc(
                     MenuZone::File | MenuZone::Edit | MenuZone::View | MenuZone::Window | MenuZone::Help => {
                         show_popup(hwnd, ctx.dock_hwnd, screen_x, screen_y, hit.zone);
                     }
-                    MenuZone::Battery | MenuZone::Wifi | MenuZone::ControlCenter => {
-                        system_status::open_quick_settings();
+                    MenuZone::Battery => {
+                        let right_px = ctx.bar_left_screen + (hit.x1 * ctx.scale) as i32;
+                        let packed = ((screen_y as isize) << 16) | ((right_px as isize) & 0xFFFF);
+                        let _ = PostMessageW(ctx.dock_hwnd, WM_MACDOCK_MENUBAR_CMD, WPARAM(MB_CMD_OPEN_BATTERY), LPARAM(packed));
+                    }
+                    MenuZone::Wifi => {
+                        let right_px = ctx.bar_left_screen + (hit.x1 * ctx.scale) as i32;
+                        let packed = ((screen_y as isize) << 16) | ((right_px as isize) & 0xFFFF);
+                        let _ = PostMessageW(ctx.dock_hwnd, WM_MACDOCK_MENUBAR_CMD, WPARAM(MB_CMD_OPEN_WIFI), LPARAM(packed));
+                    }
+                    MenuZone::ControlCenter => {
+                        let right_px = ctx.bar_left_screen + (hit.x1 * ctx.scale) as i32;
+                        let packed = ((screen_y as isize) << 16) | ((right_px as isize) & 0xFFFF);
+                        let _ = PostMessageW(ctx.dock_hwnd, WM_MACDOCK_MENUBAR_CMD, WPARAM(MB_CMD_OPEN_CC), LPARAM(packed));
                     }
                     MenuZone::Search => {
-                        system_status::open_search();
+                        let _ = PostMessageW(ctx.dock_hwnd, WM_MACDOCK_MENUBAR_CMD, WPARAM(MB_CMD_OPEN_SPOTLIGHT), LPARAM(0));
                     }
                     MenuZone::Clock => {
-                        system_status::open_notifications();
+                        let right_px = ctx.bar_left_screen + (hit.x1 * ctx.scale) as i32;
+                        let packed = ((screen_y as isize) << 16) | ((right_px as isize) & 0xFFFF);
+                        let _ = PostMessageW(ctx.dock_hwnd, WM_MACDOCK_MENUBAR_CMD, WPARAM(MB_CMD_OPEN_CALENDAR), LPARAM(packed));
                     }
                 }
             }

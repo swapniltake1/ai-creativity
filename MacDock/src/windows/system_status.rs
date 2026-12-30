@@ -6,8 +6,9 @@ use windows::Win32::Media::Audio::{
 };
 use windows::Win32::NetworkManagement::WiFi::{
     wlan_intf_opcode_current_connection, wlan_interface_state_connected, WlanCloseHandle,
-    WlanEnumInterfaces, WlanFreeMemory, WlanOpenHandle, WlanQueryInterface,
-    WLAN_CONNECTION_ATTRIBUTES, WLAN_INTERFACE_INFO_LIST,
+    WlanEnumInterfaces, WlanFreeMemory, WlanGetAvailableNetworkList, WlanOpenHandle,
+    WlanQueryInterface, WLAN_AVAILABLE_NETWORK_LIST, WLAN_CONNECTION_ATTRIBUTES,
+    WLAN_INTERFACE_INFO_LIST,
 };
 use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER};
 use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
@@ -212,6 +213,148 @@ pub fn open_notifications() {
 /// Triggers `Win+S` to open Windows 11 Search (Spotlight equivalent).
 pub fn open_search() {
     send_win_chord(VIRTUAL_KEY(b'S' as u16));
+}
+
+/// Real nearby Wi-Fi network entry returned by Native Wifi API.
+#[derive(Debug, Clone)]
+pub struct WifiNetwork {
+    pub ssid: String,
+    pub signal: u32,
+    pub connected: bool,
+    pub secured: bool,
+}
+
+/// Enumerates nearby Wi-Fi networks using `WlanGetAvailableNetworkList`.
+pub fn list_wifi_networks() -> Vec<WifiNetwork> {
+    let mut nets: Vec<WifiNetwork> = Vec::new();
+    unsafe {
+        let mut negotiated: u32 = 0;
+        let mut handle = HANDLE(std::ptr::null_mut());
+        if WlanOpenHandle(2, None, &mut negotiated, &mut handle) != 0 {
+            return nets;
+        }
+        let mut list_ptr: *mut WLAN_INTERFACE_INFO_LIST = std::ptr::null_mut();
+        if WlanEnumInterfaces(handle, None, &mut list_ptr) == 0 && !list_ptr.is_null() {
+            let list = &*list_ptr;
+            if list.dwNumberOfItems > 0 {
+                let info = &*list.InterfaceInfo.as_ptr();
+                let mut avail_ptr: *mut WLAN_AVAILABLE_NETWORK_LIST = std::ptr::null_mut();
+                if WlanGetAvailableNetworkList(
+                    handle,
+                    &info.InterfaceGuid,
+                    0,
+                    None,
+                    &mut avail_ptr,
+                ) == 0
+                    && !avail_ptr.is_null()
+                {
+                    let avail = &*avail_ptr;
+                    let base = avail.Network.as_ptr();
+                    for i in 0..avail.dwNumberOfItems as usize {
+                        let n = &*base.add(i);
+                        let len = (n.dot11Ssid.uSSIDLength as usize)
+                            .min(n.dot11Ssid.ucSSID.len());
+                        let ssid = String::from_utf8_lossy(&n.dot11Ssid.ucSSID[..len])
+                            .trim()
+                            .to_string();
+                        if ssid.is_empty() {
+                            continue;
+                        }
+                        let connected = (n.dwFlags & 0x00000001) != 0; // WLAN_AVAILABLE_NETWORK_CONNECTED
+                        let secured = n.bSecurityEnabled.as_bool();
+                        let signal = n.wlanSignalQuality.min(100);
+                        if let Some(existing) = nets.iter_mut().find(|x| x.ssid == ssid) {
+                            existing.connected |= connected;
+                            if signal > existing.signal {
+                                existing.signal = signal;
+                            }
+                        } else {
+                            nets.push(WifiNetwork {
+                                ssid,
+                                signal,
+                                connected,
+                                secured,
+                            });
+                        }
+                    }
+                    WlanFreeMemory(avail_ptr as *mut _);
+                }
+            }
+            WlanFreeMemory(list_ptr as *mut _);
+        }
+        let _ = WlanCloseHandle(handle, None);
+    }
+    nets.sort_by(|a, b| b.connected.cmp(&a.connected).then_with(|| b.signal.cmp(&a.signal)));
+    nets.truncate(7);
+    nets
+}
+
+/// Sets the real Windows master output volume (`0.0..=1.0`).
+pub fn set_audio_volume(fraction: f32) -> bool {
+    let clamped = fraction.clamp(0.0, 1.0);
+    unsafe {
+        let Ok(enumerator): windows::core::Result<IMMDeviceEnumerator> =
+            CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_INPROC_SERVER)
+        else {
+            return false;
+        };
+        let Ok(device) = enumerator.GetDefaultAudioEndpoint(eRender, eConsole) else {
+            return false;
+        };
+        let Ok(vol): windows::core::Result<IAudioEndpointVolume> =
+            device.Activate(CLSCTX_INPROC_SERVER, None)
+        else {
+            return false;
+        };
+        let ok = vol.SetMasterVolumeLevelScalar(clamped, std::ptr::null()).is_ok();
+        if ok && clamped > 0.01 {
+            let _ = vol.SetMute(false, std::ptr::null());
+        }
+        ok
+    }
+}
+
+/// Toggles master audio mute state and returns the new muted flag.
+pub fn toggle_audio_mute() -> Option<bool> {
+    unsafe {
+        let enumerator: IMMDeviceEnumerator =
+            CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_INPROC_SERVER).ok()?;
+        let device = enumerator.GetDefaultAudioEndpoint(eRender, eConsole).ok()?;
+        let vol: IAudioEndpointVolume = device.Activate(CLSCTX_INPROC_SERVER, None).ok()?;
+        let current = vol.GetMute().map(|b| b.as_bool()).unwrap_or(false);
+        let next = !current;
+        vol.SetMute(next, std::ptr::null()).ok()?;
+        Some(next)
+    }
+}
+
+/// Returns current local date components `(year, month 1..=12, day 1..=31)`.
+pub fn local_ymd() -> (i32, u32, u32) {
+    let st = unsafe { GetLocalTime() };
+    (st.wYear as i32, st.wMonth as u32, st.wDay as u32)
+}
+
+/// Returns days in a given month (Gregorian calendar, leap-year aware).
+pub fn days_in_month(year: i32, month: u32) -> u32 {
+    match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 => {
+            if (year % 4 == 0 && year % 100 != 0) || (year % 400 == 0) {
+                29
+            } else {
+                28
+            }
+        }
+        _ => 30,
+    }
+}
+
+/// Computes day-of-week (`0 = Sun .. 6 = Sat`) using Sakamoto's algorithm.
+pub fn day_of_week(year: i32, month: u32, day: u32) -> u32 {
+    const T: [i32; 12] = [0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4];
+    let y = if month < 3 { year - 1 } else { year };
+    ((y + y / 4 - y / 100 + y / 400 + T[(month as usize - 1) % 12] + day as i32) % 7) as u32
 }
 
 pub fn send_win_key(key: u8) {
