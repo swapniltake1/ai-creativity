@@ -28,13 +28,15 @@ use crate::dock::control_center::{
     WM_MACDOCK_POPOVER_CMD,
 };
 use crate::dock::interactions::DockInteractionState;
+use crate::dock::launchpad::MacLaunchpad;
 use crate::dock::magnification::{
     compute_layout, hit_test_bar_zone, hit_test_icon, BarAction, DockLayout,
 };
 use crate::dock::menu_bar::{
     MacMenuBar, MB_CMD_OPEN_BATTERY, MB_CMD_OPEN_CALENDAR, MB_CMD_OPEN_CC, MB_CMD_OPEN_SPOTLIGHT,
     MB_CMD_OPEN_WIFI, MB_CMD_QUIT, MB_CMD_REPAINT, MB_CMD_RESTORE_TASKBAR, MB_CMD_SETTINGS,
-    MB_CMD_TOGGLE_THEME, WM_MACDOCK_MENUBAR_APPBAR, WM_MACDOCK_MENUBAR_CMD,
+    MB_CMD_TOGGLE_THEME, MB_CMD_WIN_CLOSE, MB_CMD_WIN_MAX, MB_CMD_WIN_MIN,
+    WM_MACDOCK_MENUBAR_APPBAR, WM_MACDOCK_MENUBAR_CMD,
 };
 use crate::dock::renderer::DockRenderer;
 use crate::dock::status_tray::{StatusTrayPill, WM_MACDOCK_STATUS_MENU};
@@ -66,6 +68,11 @@ const TIMER_ANIMATION: usize = 1;
 const TIMER_REFRESH_DEBOUNCE: usize = 2;
 const TIMER_RECYCLE_BIN_CHECK: usize = 3;
 const TIMER_STATUS_TICK: usize = 4;
+
+const HOTKEY_SPOTLIGHT: i32 = 1; // Alt+Space
+const HOTKEY_TOGGLE_MODE: i32 = 2; // Ctrl+Alt+M
+const HOTKEY_RESTORE_TASKBAR: i32 = 3; // Ctrl+Alt+R
+const WM_HOTKEY_MSG: u32 = 0x0312;
 
 const WM_IPC_OPEN_SETTINGS: &str = "MacDock_IPC_OpenSettings_v1";
 const WM_IPC_RESTORE_TASKBAR: &str = "MacDock_IPC_RestoreTaskbar_v1";
@@ -141,9 +148,11 @@ struct DockAppState {
     status_pill: Option<StatusTrayPill>,
     menu_bar: Option<MacMenuBar>,
     popover: Option<MacPopover>,
+    launchpad: Option<MacLaunchpad>,
     appbar: DockAppBar,
     system_status: SystemStatus,
     hovered_bar_action: Option<BarAction>,
+    last_active_app_hwnd: isize,
     settings_hwnd: Option<HWND>,
     tracking_leave: bool,
     anim_timer_running: bool,
@@ -205,9 +214,11 @@ impl DockAppState {
             status_pill: None,
             menu_bar: None,
             popover: None,
+            launchpad: None,
             appbar: DockAppBar::new(hwnd),
             system_status: SystemStatus::capture(),
             hovered_bar_action: None,
+            last_active_app_hwnd: 0,
             settings_hwnd: None,
             tracking_leave: false,
             anim_timer_running: false,
@@ -237,6 +248,11 @@ impl DockAppState {
         self.last_items_signature = sig;
         self.items = new_items;
         self.animator.ensure_count(self.items.len());
+        if let Some(active) = self.running_apps.iter().find(|r| r.is_active) {
+            if let Some(w) = active.primary_window() {
+                self.last_active_app_hwnd = w.hwnd;
+            }
+        }
         self.sync_active_app_to_menubar(&cfg);
         self.render_frame();
     }
@@ -457,7 +473,12 @@ impl DockAppState {
         let cfg = self.config.lock().unwrap().clone();
 
         if item.target.eq_ignore_ascii_case("macdock:launchpad") {
-            system_status::open_start_menu();
+            let cfg_snap = self.config.lock().unwrap().clone();
+            if let Some(lp) = &self.launchpad {
+                lp.toggle(&self.active_monitor, &cfg_snap);
+            } else {
+                system_status::open_start_menu();
+            }
             if cfg.bounce_on_launch {
                 self.animator.trigger_bounce(&item.id);
                 self.start_animation();
@@ -725,9 +746,18 @@ pub fn run(open_settings_on_start: bool, is_startup_launch: bool) -> i32 {
         state.sync_appbar(&cfg_snap);
         state.menu_bar = MacMenuBar::new(hwnd);
         state.popover = MacPopover::new(hwnd);
+        state.launchpad = MacLaunchpad::new();
         state.sync_menu_bar(&cfg_snap);
         state.status_pill = StatusTrayPill::new(hwnd);
         state.sync_status_pill(&cfg_snap);
+
+        // Register convenient global macOS hotkeys (best-effort; never fail startup if taken).
+        use windows::Win32::UI::Input::KeyboardAndMouse::{
+            RegisterHotKey, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT,
+        };
+        let _ = RegisterHotKey(hwnd, HOTKEY_SPOTLIGHT, MOD_ALT | MOD_NOREPEAT, 0x20); // Alt+Space
+        let _ = RegisterHotKey(hwnd, HOTKEY_TOGGLE_MODE, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, b'M' as u32);
+        let _ = RegisterHotKey(hwnd, HOTKEY_RESTORE_TASKBAR, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, b'R' as u32);
 
         // Initial render & show.
         state.render_frame();
@@ -1032,6 +1062,27 @@ unsafe extern "system" fn dock_wndproc(
                 if let Some(pop) = &state.popover {
                     pop.toggle(PopoverKind::Spotlight, 0, 0, &state.active_monitor, &cfg);
                 }
+            } else if cmd == MB_CMD_WIN_CLOSE {
+                if state.last_active_app_hwnd != 0 {
+                    window_manager::close_window(state.last_active_app_hwnd);
+                }
+            } else if cmd == MB_CMD_WIN_MIN {
+                if state.last_active_app_hwnd != 0 {
+                    window_manager::minimize_window(state.last_active_app_hwnd);
+                }
+            } else if cmd == MB_CMD_WIN_MAX {
+                if state.last_active_app_hwnd != 0 {
+                    let h = HWND(state.last_active_app_hwnd as *mut _);
+                    let zoomed = windows::Win32::UI::WindowsAndMessaging::IsZoomed(h).as_bool();
+                    let _ = ShowWindow(
+                        h,
+                        if zoomed {
+                            windows::Win32::UI::WindowsAndMessaging::SW_RESTORE
+                        } else {
+                            windows::Win32::UI::WindowsAndMessaging::SW_MAXIMIZE
+                        },
+                    );
+                }
             } else if cmd == MB_CMD_SETTINGS {
                 state.open_settings();
             } else if cmd == MB_CMD_TOGGLE_THEME {
@@ -1265,7 +1316,43 @@ unsafe extern "system" fn dock_wndproc(
             recovery::restore_taskbar_safely();
             LRESULT(0)
         }
+        WM_HOTKEY_MSG => {
+            let id = wparam.0 as i32;
+            let cfg = state.config.lock().unwrap().clone();
+            if id == HOTKEY_SPOTLIGHT {
+                if let Some(pop) = &state.popover {
+                    pop.toggle(PopoverKind::Spotlight, 0, 0, &state.active_monitor, &cfg);
+                }
+            } else if id == HOTKEY_TOGGLE_MODE {
+                let mut c = state.config.lock().unwrap();
+                c.taskbar_mode = if c.taskbar_mode == TaskbarMode::HideNative {
+                    TaskbarMode::Coexist
+                } else {
+                    TaskbarMode::HideNative
+                };
+                let snap = c.clone();
+                drop(c);
+                let _ = configuration::save_config(&snap);
+                state.apply_config_change();
+            } else if id == HOTKEY_RESTORE_TASKBAR {
+                state.config.lock().unwrap().taskbar_mode = TaskbarMode::Coexist;
+                let snap = state.config.lock().unwrap().clone();
+                let _ = configuration::save_config(&snap);
+                set_suppress_native_taskbar(false);
+                state.appbar.release();
+                if let Some(mb) = &mut state.menu_bar {
+                    mb.release_top_appbar();
+                }
+                recovery::restore_taskbar_safely();
+                state.apply_config_change();
+            }
+            LRESULT(0)
+        }
         WM_DESTROY => {
+            use windows::Win32::UI::Input::KeyboardAndMouse::UnregisterHotKey;
+            let _ = UnregisterHotKey(hwnd, HOTKEY_SPOTLIGHT);
+            let _ = UnregisterHotKey(hwnd, HOTKEY_TOGGLE_MODE);
+            let _ = UnregisterHotKey(hwnd, HOTKEY_RESTORE_TASKBAR);
             set_suppress_native_taskbar(false);
             let _ = KillTimer(hwnd, TIMER_ANIMATION);
             let _ = KillTimer(hwnd, TIMER_REFRESH_DEBOUNCE);

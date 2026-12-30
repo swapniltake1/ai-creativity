@@ -113,7 +113,12 @@ enum HitAction {
     MovePinUp(usize),
     MovePinDown(usize),
     RemovePin(usize),
+    PinScrollUp,
+    PinScrollDown,
     AddPinDialog,
+    WinClose,
+    WinMinimize,
+    WinToggleMax,
     OpenConfigFolder,
     OpenLogsFolder,
     RestoreDefaults,
@@ -145,6 +150,8 @@ struct SettingsState {
     dock_hwnd: HWND,
     config: Arc<Mutex<DockConfig>>,
     active_tab: Tab,
+    pins_scroll: usize,
+    tl_hover: bool,
     monitors: Vec<MonitorInfo>,
     hits: Vec<HitRegion>,
     sliders: Vec<SliderRegion>,
@@ -167,6 +174,8 @@ impl SettingsState {
             dock_hwnd,
             config,
             active_tab: Tab::General,
+            pins_scroll: 0,
+            tl_hover: false,
             monitors,
             hits: Vec::new(),
             sliders: Vec::new(),
@@ -420,9 +429,31 @@ unsafe extern "system" fn settings_wndproc(
         }
         WM_MOUSEMOVE => {
             if let Some(state) = get_state(hwnd) {
+                let (x, y) = ptr_dip(lparam, state.dpi);
+                let now_tl = x >= 12.0 && x <= 76.0 && y >= 8.0 && y <= 34.0;
+                if now_tl != state.tl_hover {
+                    state.tl_hover = now_tl;
+                    let _ = InvalidateRect(hwnd, None, false);
+                }
                 if let Some(slider) = state.dragging_slider.clone() {
-                    let (x, _) = ptr_dip(lparam, state.dpi);
                     apply_slider(state, &slider, x);
+                    let _ = InvalidateRect(hwnd, None, false);
+                }
+            }
+            LRESULT(0)
+        }
+        0x020A => {
+            // WM_MOUSEWHEEL: scroll Pinned Apps smoothly.
+            if let Some(state) = get_state(hwnd) {
+                if state.active_tab == Tab::Pinned {
+                    let delta = ((wparam.0 >> 16) as u16) as i16;
+                    let len = state.config.lock().unwrap().pinned_apps.len();
+                    let max_scroll = len.saturating_sub(7);
+                    if delta < 0 && state.pins_scroll < max_scroll {
+                        state.pins_scroll += 1;
+                    } else if delta > 0 && state.pins_scroll > 0 {
+                        state.pins_scroll -= 1;
+                    }
                     let _ = InvalidateRect(hwnd, None, false);
                 }
             }
@@ -586,6 +617,41 @@ fn handle_hit(hwnd: HWND, state: &mut SettingsState, action: HitAction) {
             if idx < cfg.pinned_apps.len() {
                 cfg.pinned_apps.remove(idx);
             }
+            let max_s = cfg.pinned_apps.len().saturating_sub(7);
+            if state.pins_scroll > max_s {
+                state.pins_scroll = max_s;
+            }
+        }
+        HitAction::PinScrollUp => {
+            should_notify = false;
+            state.pins_scroll = state.pins_scroll.saturating_sub(1);
+        }
+        HitAction::PinScrollDown => {
+            should_notify = false;
+            let max_s = state.config.lock().unwrap().pinned_apps.len().saturating_sub(7);
+            state.pins_scroll = (state.pins_scroll + 1).min(max_s);
+        }
+        HitAction::WinClose => {
+            should_notify = false;
+            unsafe {
+                let _ = PostMessageW(hwnd, WM_CLOSE, WPARAM(0), LPARAM(0));
+            }
+        }
+        HitAction::WinMinimize => {
+            should_notify = false;
+            unsafe {
+                let _ = ShowWindow(hwnd, windows::Win32::UI::WindowsAndMessaging::SW_MINIMIZE);
+            }
+        }
+        HitAction::WinToggleMax => {
+            should_notify = false;
+            unsafe {
+                if windows::Win32::UI::WindowsAndMessaging::IsZoomed(hwnd).as_bool() {
+                    let _ = ShowWindow(hwnd, windows::Win32::UI::WindowsAndMessaging::SW_RESTORE);
+                } else {
+                    let _ = ShowWindow(hwnd, windows::Win32::UI::WindowsAndMessaging::SW_MAXIMIZE);
+                }
+            }
         }
         HitAction::AddPinDialog => {
             should_notify = false;
@@ -693,17 +759,50 @@ unsafe fn paint_settings(hwnd: HWND, state: &mut SettingsState) {
         rt.DrawLine(D2D_POINT_2F { x: SIDEBAR_W, y: 0.0 }, D2D_POINT_2F { x: SIDEBAR_W, y: h }, &bd, 1.0, None);
     }
 
+    // Sidebar macOS traffic-light buttons (Red=Close, Yellow=Minimize, Green=Zoom)
+    let tl_lights = [
+        (24.0_f32, col(1.0, 0.37, 0.34, 1.0), col(0.82, 0.22, 0.19, 1.0), HitAction::WinClose),
+        (44.0_f32, col(1.0, 0.74, 0.18, 1.0), col(0.84, 0.58, 0.08, 1.0), HitAction::WinMinimize),
+        (64.0_f32, col(0.16, 0.79, 0.25, 1.0), col(0.10, 0.62, 0.18, 1.0), HitAction::WinToggleMax),
+    ];
+    for (lx, fc, rc_col, act) in tl_lights {
+        if let Ok(fb) = rt.CreateSolidColorBrush(&fc, None) {
+            rt.FillEllipse(&windows::Win32::Graphics::Direct2D::D2D1_ELLIPSE { point: D2D_POINT_2F { x: lx, y: 18.0 }, radiusX: 6.2, radiusY: 6.2 }, &fb);
+        }
+        if let Ok(rb) = rt.CreateSolidColorBrush(&rc_col, None) {
+            rt.DrawEllipse(&windows::Win32::Graphics::Direct2D::D2D1_ELLIPSE { point: D2D_POINT_2F { x: lx, y: 18.0 }, radiusX: 6.2, radiusY: 6.2 }, &rb, 0.8, None);
+        }
+        if state.tl_hover {
+            if let Ok(gb) = rt.CreateSolidColorBrush(&col(0.18, 0.06, 0.06, 0.78), None) {
+                match act {
+                    HitAction::WinClose => {
+                        rt.DrawLine(D2D_POINT_2F { x: lx - 2.4, y: 15.6 }, D2D_POINT_2F { x: lx + 2.4, y: 20.4 }, &gb, 1.2, None);
+                        rt.DrawLine(D2D_POINT_2F { x: lx + 2.4, y: 15.6 }, D2D_POINT_2F { x: lx - 2.4, y: 20.4 }, &gb, 1.2, None);
+                    }
+                    HitAction::WinMinimize => {
+                        rt.DrawLine(D2D_POINT_2F { x: lx - 2.7, y: 18.0 }, D2D_POINT_2F { x: lx + 2.7, y: 18.0 }, &gb, 1.2, None);
+                    }
+                    _ => {
+                        rt.DrawLine(D2D_POINT_2F { x: lx - 2.7, y: 18.0 }, D2D_POINT_2F { x: lx + 2.7, y: 18.0 }, &gb, 1.2, None);
+                        rt.DrawLine(D2D_POINT_2F { x: lx, y: 15.3 }, D2D_POINT_2F { x: lx, y: 20.7 }, &gb, 1.2, None);
+                    }
+                }
+            }
+        }
+        state.hits.push(HitRegion { rect: rect(lx - 8.0, 10.0, lx + 8.0, 26.0), action: act });
+    }
+
     // Sidebar header
     if let Some(fmt) = &state.fmt_title {
-        draw_text(&rt, "MacDock", rect(20.0, 16.0, SIDEBAR_W - 12.0, 44.0), fmt, text_primary);
+        draw_text(&rt, "MacDock", rect(20.0, 32.0, SIDEBAR_W - 12.0, 58.0), fmt, text_primary);
     }
     if let Some(fmt) = &state.fmt_small {
-        draw_text(&rt, "macOS Dock for Win 11", rect(20.0, 42.0, SIDEBAR_W - 12.0, 58.0), fmt, text_muted);
+        draw_text(&rt, "v2.0.0 · macOS for Win 11", rect(20.0, 56.0, SIDEBAR_W - 12.0, 72.0), fmt, text_muted);
     }
 
     // Sidebar tabs
     for (i, &tab) in Tab::all().iter().enumerate() {
-        let ty = 74.0 + i as f32 * 38.0;
+        let ty = 84.0 + i as f32 * 38.0;
         let r = rect(12.0, ty, SIDEBAR_W - 12.0, ty + 32.0);
         let active = state.active_tab == tab;
         if active {
@@ -852,9 +951,13 @@ unsafe fn paint_settings(hwnd: HWND, state: &mut SettingsState) {
             });
         }
         Tab::Pinned => {
-            draw_section_label(&ctx, "PINNED APPLICATIONS (DRAG & DROP FILES ONTO DOCK OR ADD BELOW)", cx, &mut y, cw);
+            draw_section_label(&ctx, "PINNED APPS (SCROLL TO SEE ALL • DRAG & DROP ON DOCK)", cx, &mut y, cw);
             let max_show = 7usize;
-            let count = cfg.pinned_apps.len().min(max_show);
+            let total = cfg.pinned_apps.len();
+            let max_scroll = total.saturating_sub(max_show);
+            let start = state.pins_scroll.min(max_scroll);
+            state.pins_scroll = start;
+            let count = total.saturating_sub(start).min(max_show);
             let card_h = (count.max(1) as f32) * 44.0;
             fill_card(&ctx, rect(cx, y, cx + cw, y + card_h));
             if cfg.pinned_apps.is_empty() {
@@ -863,9 +966,10 @@ unsafe fn paint_settings(hwnd: HWND, state: &mut SettingsState) {
                 }
                 y += 44.0;
             } else {
-                for (i, app) in cfg.pinned_apps.iter().take(max_show).enumerate() {
+                for (row_idx, app) in cfg.pinned_apps.iter().skip(start).take(max_show).enumerate() {
+                    let i = start + row_idx;
                     if let Some(fmt) = ctx.fmt_body {
-                        draw_text(&rt, &app.name, rect(cx + 16.0, y, cx + cw - 170.0, y + 44.0), fmt, text_primary);
+                        draw_text(&rt, &format!("{}. {}", i + 1, app.name), rect(cx + 16.0, y, cx + cw - 170.0, y + 44.0), fmt, text_primary);
                     }
                     let up_r = rect(cx + cw - 148.0, y + 9.0, cx + cw - 116.0, y + 35.0);
                     let dn_r = rect(cx + cw - 110.0, y + 9.0, cx + cw - 78.0, y + 35.0);
@@ -876,7 +980,7 @@ unsafe fn paint_settings(hwnd: HWND, state: &mut SettingsState) {
                     state.hits.push(HitRegion { rect: up_r, action: HitAction::MovePinUp(i) });
                     state.hits.push(HitRegion { rect: dn_r, action: HitAction::MovePinDown(i) });
                     state.hits.push(HitRegion { rect: rm_r, action: HitAction::RemovePin(i) });
-                    if i + 1 < count {
+                    if row_idx + 1 < count {
                         draw_divider(&ctx, cx + 14.0, cx + cw - 14.0, y + 44.0);
                     }
                     y += 44.0;
@@ -889,9 +993,15 @@ unsafe fn paint_settings(hwnd: HWND, state: &mut SettingsState) {
                 draw_text(&rt, "Add Application...", add_r, fmt, col(1.0, 1.0, 1.0, 1.0));
             }
             state.hits.push(HitRegion { rect: add_r, action: HitAction::AddPinDialog });
-            if cfg.pinned_apps.len() > max_show {
+            if total > max_show {
+                let sc_up = rect(cx + cw - 112.0, y, cx + cw - 62.0, y + 34.0);
+                let sc_dn = rect(cx + cw - 54.0, y, cx + cw - 4.0, y + 34.0);
+                draw_small_btn(&ctx, sc_up, "Prev", false);
+                draw_small_btn(&ctx, sc_dn, "Next", false);
+                state.hits.push(HitRegion { rect: sc_up, action: HitAction::PinScrollUp });
+                state.hits.push(HitRegion { rect: sc_dn, action: HitAction::PinScrollDown });
                 if let Some(fmt) = ctx.fmt_small {
-                    draw_text(&rt, &format!("Showing first {} of {} pinned apps", max_show, cfg.pinned_apps.len()), rect(cx + 190.0, y, cx + cw, y + 34.0), fmt, text_muted);
+                    draw_text(&rt, &format!("{}-{} of {}", start + 1, start + count, total), rect(cx + 190.0, y, cx + cw - 120.0, y + 34.0), fmt, text_muted);
                 }
             }
         }
@@ -929,12 +1039,12 @@ unsafe fn paint_settings(hwnd: HWND, state: &mut SettingsState) {
             draw_section_label(&ctx, "MACDOCK FOR WINDOWS 11", cx, &mut y, cw);
             fill_card(&ctx, rect(cx, y, cx + cw, y + 122.0));
             if let Some(fmt) = ctx.fmt_body {
-                draw_text(&rt, "MacDock v1.0.0 (Native Rust + Direct2D + Win32 API)", rect(cx + 16.0, y + 10.0, cx + cw - 16.0, y + 36.0), fmt, text_primary);
+                draw_text(&rt, "MacDock v2.0.0 (Native Rust + Direct2D + Win32 API)", rect(cx + 16.0, y + 10.0, cx + cw - 16.0, y + 36.0), fmt, text_primary);
             }
             if let Some(fmt) = ctx.fmt_small {
                 let startup_status = if startup_manager::is_startup_enabled() { "Enabled" } else { "Disabled" };
                 let mem_mb = current_process_working_set_mb();
-                draw_text(&rt, &format!("Memory usage (Working Set): {:.1} MB   |   Auto-startup: {}", mem_mb, startup_status), rect(cx + 16.0, y + 38.0, cx + cw - 16.0, y + 62.0), fmt, text_muted);
+                draw_text(&rt, &format!("RAM: {:.1} MB  |  Auto-start: {}  |  Alt+Space: Spotlight  |  Ctrl+Alt+M: Mode  |  Ctrl+Alt+R: Restore", mem_mb, startup_status), rect(cx + 16.0, y + 38.0, cx + cw - 16.0, y + 62.0), fmt, text_muted);
                 draw_text(&rt, &format!("Config: {}", configuration::config_path().display()), rect(cx + 16.0, y + 62.0, cx + cw - 16.0, y + 84.0), fmt, text_muted);
                 draw_text(&rt, &format!("Logs:   {}", logging::log_directory().display()), rect(cx + 16.0, y + 84.0, cx + cw - 16.0, y + 108.0), fmt, text_muted);
             }

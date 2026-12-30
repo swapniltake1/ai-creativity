@@ -6,10 +6,10 @@
 
 [![Platform](https://img.shields.io/badge/Platform-Windows%2011%20x64-0078D4?style=flat-square&logo=windows11&logoColor=white)](https://github.com/swapniltake1/ai-creativity/releases/tag/v1.0.0)
 [![Language](https://img.shields.io/badge/Built%20with-Rust%20%2B%20Direct2D-DEA584?style=flat-square&logo=rust&logoColor=black)](https://www.rust-lang.org/)
-[![Release](https://img.shields.io/badge/Release-v1.0.0-2EA043?style=flat-square)](https://github.com/swapniltake1/ai-creativity/releases/tag/v1.0.0)
+[![Release](https://img.shields.io/badge/Release-v2.0.0-2EA043?style=flat-square)](https://github.com/swapniltake1/ai-creativity/releases/tag/v2.0.0)
 [![License](https://img.shields.io/badge/License-MIT-blue?style=flat-square)](#license)
 
-[Download Installer (`MacDock-Setup.exe`)](https://github.com/swapniltake1/ai-creativity/releases/download/v1.0.0/MacDock-Setup.exe) · [Download Portable (`MacDock.exe`)](https://github.com/swapniltake1/ai-creativity/releases/download/v1.0.0/MacDock.exe) · [Installation Guide](docs/INSTALLATION.md) · [Taskbar Recovery](docs/TASKBAR_RECOVERY.md)
+[Download Installer (`MacDock-Setup.exe`)](https://github.com/swapniltake1/ai-creativity/releases/download/v2.0.0/MacDock-Setup.exe) · [Download Portable (`MacDock.exe`)](https://github.com/swapniltake1/ai-creativity/releases/download/v2.0.0/MacDock.exe) · [Installation Guide](docs/INSTALLATION.md) · [Taskbar Recovery](docs/TASKBAR_RECOVERY.md)
 
 </div>
 
@@ -103,13 +103,21 @@ Measured on Windows 11 Pro (`10.0.26300`, x64, 1920×1080 @ 125% DPI):
 
 ## Quick Start
 
+### What's New in v2.0.0
+- **macOS Traffic-Light Controls (🔴 🟡 🟢):** Integrated active-window Close / Minimize / Maximize-Restore buttons right in the **Top Menu Bar** (works on Chrome, VS Code, Explorer, Antigravity, and every app) plus matching traffic lights in **MacDock Settings**.
+- **Full-Screen macOS Launchpad Grid:** Clicking the **Launchpad** icon opens a translucent 7-column app grid overlay with instant keyboard search (`Esc` or click outside to close).
+- **Now Playing Media Controls:** Added `⏮` · `⏯` · `⏭` media control card in **Control Center** (controls Spotify, YouTube in Chrome/Edge, VLC, and Media Player).
+- **Global Keyboard Shortcuts:** `Alt+Space` for **Spotlight Search**, `Ctrl+Alt+M` to toggle **Mode A ↔ Mode B**, and `Ctrl+Alt+R` for instant **Taskbar Recovery**.
+- **Scrollable Pinned Apps Tab:** Mouse-wheel scrolling + Prev/Next pagination in **Settings → Pinned Apps**.
+- **GitHub Actions CI/CD:** Automated Windows build, test, and release packaging workflow.
+
 ### Option 1 — Installer (Recommended)
-1. Download **[MacDock-Setup.exe](https://github.com/swapniltake1/ai-creativity/releases/download/v1.0.0/MacDock-Setup.exe)** from the `v1.0.0` release.
+1. Download **[MacDock-Setup.exe](https://github.com/swapniltake1/ai-creativity/releases/download/v2.0.0/MacDock-Setup.exe)** from the `v2.0.0` release.
 2. Run the installer (per-user install to `%LOCALAPPDATA%\Programs\MacDock`, **no admin required**).
 3. Launch MacDock — automatic startup on Windows sign-in is enabled by default and can be toggled in **Settings → General**.
 
 ### Option 2 — Portable
-Download **[MacDock.exe](https://github.com/swapniltake1/ai-creativity/releases/download/v1.0.0/MacDock.exe)** and run it from any folder.
+Download **[MacDock.exe](https://github.com/swapniltake1/ai-creativity/releases/download/v2.0.0/MacDock.exe)** and run it from any folder.
 
 ### CLI Flags
 

@@ -66,6 +66,9 @@ enum PopAction {
     OpenBatterySettings,
     ToggleMute,
     ToggleDnd,
+    MediaPrev,
+    MediaPlayPause,
+    MediaNext,
     OpenScreenMirror,
     OpenMacDockSettings,
     ToggleTheme,
@@ -318,7 +321,7 @@ impl Drop for MacPopover {
 
 fn popover_size_dip(kind: PopoverKind, st: &PopoverState) -> (f32, f32) {
     match kind {
-        PopoverKind::ControlCenter => (320.0, 404.0),
+        PopoverKind::ControlCenter => (320.0, 468.0),
         PopoverKind::Wifi => {
             let rows = st.wifi_nets.len().clamp(1, 7) as f32;
             (296.0, 96.0 + rows * 34.0 + 44.0)
@@ -643,8 +646,26 @@ unsafe fn paint_popover(hwnd: HWND, st: &mut PopoverState) {
             fill_circle(&st.rt, knob_x, (tr.top + tr.bottom) * 0.5, 8.5, color(1.0, 1.0, 1.0, 1.0));
             st.vol_track = Some(tr);
 
+            // Now Playing Media Control card (controls Spotify, Chrome YouTube, Edge, VLC!)
+            let med_r = r(x0 + 12.0, y0 + 322.0, x0 + 308.0, y0 + 378.0);
+            fill_card(&st.rt, med_r, card_bg, border_col);
+            draw_txt(&st.rt, "♫  Now Playing", r(med_r.left + 14.0, med_r.top + 8.0, med_r.left + 150.0, med_r.bottom - 8.0), &st.fmt_bold, fg);
+            let m_prev = r(med_r.right - 122.0, med_r.top + 10.0, med_r.right - 88.0, med_r.bottom - 10.0);
+            let m_play = r(med_r.right - 84.0, med_r.top + 10.0, med_r.right - 48.0, med_r.bottom - 10.0);
+            let m_next = r(med_r.right - 44.0, med_r.top + 10.0, med_r.right - 10.0, med_r.bottom - 10.0);
+            let mbtn_bg = if is_dark { color(0.32, 0.33, 0.38, 1.0) } else { color(0.91, 0.92, 0.95, 1.0) };
+            for mr in [m_prev, m_play, m_next] {
+                fill_rr(&st.rt, D2D1_ROUNDED_RECT { rect: mr, radiusX: 8.0, radiusY: 8.0 }, mbtn_bg);
+            }
+            draw_txt(&st.rt, "⏮", m_prev, &st.fmt_center, fg);
+            draw_txt(&st.rt, "⏯", m_play, &st.fmt_center, fg);
+            draw_txt(&st.rt, "⏭", m_next, &st.fmt_center, fg);
+            st.hits.push(HitBox { r: m_prev, action: PopAction::MediaPrev });
+            st.hits.push(HitBox { r: m_play, action: PopAction::MediaPlayPause });
+            st.hits.push(HitBox { r: m_next, action: PopAction::MediaNext });
+
             // Bottom quick action card (MacDock Settings / Restore Taskbar)
-            let act_r = r(x0 + 12.0, y0 + 322.0, x0 + 308.0, y0 + 392.0);
+            let act_r = r(x0 + 12.0, y0 + 388.0, x0 + 308.0, y0 + 456.0);
             fill_card(&st.rt, act_r, card_bg, border_col);
             let b1 = r(act_r.left + 10.0, act_r.top + 16.0, act_r.left + 144.0, act_r.bottom - 16.0);
             let b2 = r(act_r.left + 152.0, act_r.top + 16.0, act_r.right - 10.0, act_r.bottom - 16.0);
@@ -972,6 +993,9 @@ unsafe fn run_action(hwnd: HWND, st: &mut PopoverState, action: PopAction) {
             st.dnd_on = !st.dnd_on;
             paint_popover(hwnd, st);
         }
+        PopAction::MediaPrev => system_status::media_prev(),
+        PopAction::MediaPlayPause => system_status::media_play_pause(),
+        PopAction::MediaNext => system_status::media_next(),
         PopAction::OpenScreenMirror => {
             st.visible = false;
             let _ = ShowWindow(hwnd, SW_HIDE);

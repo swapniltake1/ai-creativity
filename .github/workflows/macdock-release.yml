@@ -1,0 +1,67 @@
+name: MacDock Build & Release
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'MacDock/**'
+      - '.github/workflows/macdock-release.yml'
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: MacDock
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust stable (GNU)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-gnu
+
+      - name: Install Inno Setup 6
+        shell: pwsh
+        run: choco install innosetup --no-progress -y
+
+      - name: Run unit tests
+        shell: pwsh
+        run: cargo test --lib --tests -- --test-threads=1
+
+      - name: Build optimized release binary
+        shell: pwsh
+        run: cargo build --release --bin MacDock
+
+      - name: Package installer (MacDock-Setup.exe)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item target\release\MacDock.exe dist\MacDock.exe -Force
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer\MacDock.iss
+          Get-FileHash dist\MacDock.exe, dist\MacDock-Setup.exe -Algorithm SHA256 | Format-Table -AutoSize
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: MacDock-Windows-x64
+          path: |
+            MacDock/dist/MacDock.exe
+            MacDock/dist/MacDock-Setup.exe
+
+      - name: Publish GitHub Release on tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            MacDock/dist/MacDock.exe
+            MacDock/dist/MacDock-Setup.exe
+          generate_release_notes: true

@@ -545,6 +545,52 @@ pub fn send_alt_f4() {
     }
 }
 
+/// Sends a global Windows media key (`VK_MEDIA_PREV_TRACK`, `VK_MEDIA_PLAY_PAUSE`, `VK_MEDIA_NEXT_TRACK`).
+pub fn send_media_key(vk_code: u16) {
+    let vk = VIRTUAL_KEY(vk_code);
+    let inputs = [
+        INPUT {
+            r#type: INPUT_KEYBOARD,
+            Anonymous: INPUT_0 {
+                ki: KEYBDINPUT {
+                    wVk: vk,
+                    wScan: 0,
+                    dwFlags: Default::default(),
+                    time: 0,
+                    dwExtraInfo: 0,
+                },
+            },
+        },
+        INPUT {
+            r#type: INPUT_KEYBOARD,
+            Anonymous: INPUT_0 {
+                ki: KEYBDINPUT {
+                    wVk: vk,
+                    wScan: 0,
+                    dwFlags: KEYEVENTF_KEYUP,
+                    time: 0,
+                    dwExtraInfo: 0,
+                },
+            },
+        },
+    ];
+    unsafe {
+        let _ = SendInput(&inputs, size_of::<INPUT>() as i32);
+    }
+}
+
+pub fn media_prev() {
+    send_media_key(0xB1); // VK_MEDIA_PREV_TRACK
+}
+
+pub fn media_play_pause() {
+    send_media_key(0xB3); // VK_MEDIA_PLAY_PAUSE
+}
+
+pub fn media_next() {
+    send_media_key(0xB0); // VK_MEDIA_NEXT_TRACK
+}
+
 /// Taps the Windows key to open the native Start Menu (Launchpad equivalent).
 pub fn open_start_menu() {
     let inputs = [
