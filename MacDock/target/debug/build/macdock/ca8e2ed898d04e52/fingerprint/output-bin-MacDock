@@ -1,0 +1,1 @@
+{"$message_type":"unused_extern","lint_level":"force-warn","unused_extern_names":["dirs","serde","serde_json","tracing_appender","tracing_subscriber","windows","windows_core"]}

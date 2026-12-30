@@ -1,0 +1,4 @@
+cargo:rerun-if-changed=resources/macdock.rc
+cargo:rerun-if-changed=resources/macdock.ico
+cargo:rerun-if-changed=resources/macdock.manifest
+cargo:rustc-link-arg-bin=MacDock=D:\antigravity_creativity\MacDock\target\release\build\macdock/54f16193abf1ce6c\out\macdock_res.o

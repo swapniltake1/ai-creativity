@@ -1,0 +1,176 @@
+use macdock::core::dock_manager::{build_dock_items, pin_item, reorder_pinned, unpin_item};
+use macdock::dock::animation::DockAnimator;
+use macdock::dock::magnification::{compute_layout, compute_target_scales, hit_test_icon};
+use macdock::models::{
+    AnimationSpeed, AppSource, DockConfig, DockItem, DockPosition, PinnedApp, RunningApp,
+    WindowInfo, WindowState,
+};
+use macdock::services::configuration::{load_config_from, save_config_to};
+use std::path::PathBuf;
+
+fn sample_window(hwnd: isize, exe: &str, title: &str, fg: bool) -> WindowInfo {
+    WindowInfo {
+        hwnd,
+        pid: 1000 + hwnd as u32,
+        title: title.to_string(),
+        class_name: "TestClass".to_string(),
+        exe_path: exe.to_string(),
+        state: WindowState::Normal,
+        is_foreground: fg,
+    }
+}
+
+#[test]
+fn magnification_bell_curve_peaks_under_cursor_and_decays() {
+    let centers = vec![-120.0, -60.0, 0.0, 60.0, 120.0];
+    let scales = compute_target_scales(&centers, Some(0.0), 52.0, 8.0, true, 1.6, true);
+    assert_eq!(scales.len(), 5);
+    assert!((scales[2] - 1.6).abs() < 0.01, "center icon should reach max scale");
+    assert!(scales[1] > 1.1 && scales[1] < scales[2], "neighbor should partially magnify");
+    assert!((scales[1] - scales[3]).abs() < 0.001, "wave must be symmetric");
+    assert!(scales[0] < scales[1], "outer icon must magnify less than neighbor");
+}
+
+#[test]
+fn magnification_disabled_returns_identity_scales() {
+    let centers = vec![-60.0, 0.0, 60.0];
+    let scales = compute_target_scales(&centers, Some(0.0), 52.0, 8.0, false, 1.8, true);
+    assert_eq!(scales, vec![1.0, 1.0, 1.0]);
+}
+
+#[test]
+fn animator_settles_to_idle() {
+    let mut anim = DockAnimator::new();
+    anim.ensure_count(3);
+    anim.set_target_scales(vec![1.0, 1.5, 1.0]);
+    assert!(anim.is_active());
+    let mut moved = false;
+    for _ in 0..200 {
+        std::thread::sleep(std::time::Duration::from_millis(2));
+        moved = anim.step(AnimationSpeed::Fast);
+        if !moved {
+            break;
+        }
+    }
+    assert!(!moved, "animator must settle cleanly so idle timer stops");
+    assert!((anim.scales()[1] - 1.5).abs() < 0.01);
+}
+
+#[test]
+fn layout_and_hit_testing_bottom_left_right() {
+    let cfg_base = DockConfig {
+        pinned_apps: vec![
+            PinnedApp::new("Explorer", r"C:\Windows\explorer.exe"),
+            PinnedApp::new("Notepad", r"C:\Windows\System32\notepad.exe"),
+        ],
+        show_recycle_bin: true,
+        ..Default::default()
+    };
+    let items = build_dock_items(&cfg_base, &[]);
+    assert_eq!(items.len(), 3);
+
+    for pos in [DockPosition::Bottom, DockPosition::Left, DockPosition::Right] {
+        let mut cfg = cfg_base.clone();
+        cfg.position = pos;
+        let layout = compute_layout(&items, &cfg, &[1.0, 1.0, 1.0], &[0.0, 0.0, 0.0], 1920.0, 1080.0);
+        assert_eq!(layout.slots.len(), 3);
+        assert!(!layout.separators.is_empty(), "should place separator before Recycle Bin");
+
+        // Hit-test the center of every icon slot.
+        for slot in &layout.slots {
+            let cx = slot.x + slot.size * 0.5;
+            let cy = slot.y + slot.size * 0.5;
+            assert_eq!(hit_test_icon(&layout, cx, cy), Some(slot.item_index));
+        }
+    }
+}
+
+#[test]
+fn deduplicates_pinned_and_running_apps_and_multi_window() {
+    let cfg = DockConfig {
+        pinned_apps: vec![PinnedApp::new("Notepad", r"C:\Windows\System32\notepad.exe")],
+        show_running_apps: true,
+        show_recycle_bin: false,
+        ..Default::default()
+    };
+    let running = vec![
+        RunningApp {
+            id: r"c:\windows\system32\notepad.exe".to_string(),
+            name: "Notepad".to_string(),
+            exe_path: PathBuf::from(r"C:\Windows\System32\notepad.exe"),
+            windows: vec![
+                sample_window(1, r"C:\Windows\System32\notepad.exe", "a.txt - Notepad", true),
+                sample_window(2, r"C:\Windows\System32\notepad.exe", "b.txt - Notepad", false),
+            ],
+            is_active: true,
+            primary_pid: 1001,
+        },
+        RunningApp {
+            id: r"c:\windows\system32\cmd.exe".to_string(),
+            name: "Command Prompt".to_string(),
+            exe_path: PathBuf::from(r"C:\Windows\System32\cmd.exe"),
+            windows: vec![sample_window(3, r"C:\Windows\System32\cmd.exe", "cmd", false)],
+            is_active: false,
+            primary_pid: 1003,
+        },
+    ];
+
+    let items = build_dock_items(&cfg, &running);
+    assert_eq!(items.len(), 2, "must not duplicate Notepad");
+    assert_eq!(items[0].source, AppSource::Pinned);
+    assert!(items[0].is_running);
+    assert!(items[0].is_active);
+    assert_eq!(items[0].windows.len(), 2);
+    assert_eq!(items[1].source, AppSource::Running);
+}
+
+#[test]
+fn pin_unpin_and_reorder_pinned() {
+    let mut cfg = DockConfig::default();
+    let item_a = DockItem::from_running(&RunningApp {
+        id: r"c:\a.exe".to_string(),
+        name: "Alpha".to_string(),
+        exe_path: PathBuf::from(r"C:\a.exe"),
+        windows: vec![],
+        is_active: false,
+        primary_pid: 1,
+    });
+    let item_b = DockItem::from_running(&RunningApp {
+        id: r"c:\b.exe".to_string(),
+        name: "Beta".to_string(),
+        exe_path: PathBuf::from(r"C:\b.exe"),
+        windows: vec![],
+        is_active: false,
+        primary_pid: 2,
+    });
+
+    assert!(pin_item(&mut cfg, &item_a));
+    assert!(!pin_item(&mut cfg, &item_a), "duplicate pin should be ignored");
+    assert!(pin_item(&mut cfg, &item_b));
+    assert!(reorder_pinned(&mut cfg, 0, 1));
+    assert_eq!(cfg.pinned_apps[0].name, "Beta");
+    assert!(unpin_item(&mut cfg, &item_b.id));
+    assert_eq!(cfg.pinned_apps.len(), 1);
+}
+
+#[test]
+fn config_atomic_persistence_and_sanitization() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.json");
+
+    let mut cfg = DockConfig::default();
+    cfg.icon_size = 999.0; // out of bounds -> should clamp to 96
+    cfg.transparency = -1.0; // should clamp to 0.15
+    cfg.position = DockPosition::Left;
+    cfg.launch_at_startup = true;
+    cfg.pinned_apps.push(PinnedApp::new("Explorer", r"C:\Windows\explorer.exe"));
+
+    save_config_to(&path, &cfg).expect("save should succeed");
+    let (loaded, existed) = load_config_from(&path);
+    assert!(existed);
+    assert_eq!(loaded.icon_size, 96.0);
+    assert_eq!(loaded.transparency, 0.15);
+    assert_eq!(loaded.position, DockPosition::Left);
+    assert!(loaded.launch_at_startup);
+    assert_eq!(loaded.pinned_apps.len(), 1);
+}

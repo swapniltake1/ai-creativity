@@ -1,0 +1,14 @@
+D:\antigravity_creativity\MacDock\target\release\build\thiserror/b180ab2dd43885b7\out\thiserror-b180ab2dd43885b7.d: C:\Users\Swapn\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\thiserror-2.0.27\src\lib.rs C:\Users\Swapn\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\thiserror-2.0.27\src\aserror.rs C:\Users\Swapn\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\thiserror-2.0.27\src\display.rs C:\Users\Swapn\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\thiserror-2.0.27\src\var.rs C:\Users\Swapn\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\thiserror-2.0.27\src\private.rs D:\antigravity_creativity\MacDock\target\release\build\thiserror/2db1f0403b93602d\out/private.rs
+
+D:\antigravity_creativity\MacDock\target\release\build\thiserror/b180ab2dd43885b7\out\libthiserror-b180ab2dd43885b7.rlib: C:\Users\Swapn\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\thiserror-2.0.27\src\lib.rs C:\Users\Swapn\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\thiserror-2.0.27\src\aserror.rs C:\Users\Swapn\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\thiserror-2.0.27\src\display.rs C:\Users\Swapn\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\thiserror-2.0.27\src\var.rs C:\Users\Swapn\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\thiserror-2.0.27\src\private.rs D:\antigravity_creativity\MacDock\target\release\build\thiserror/2db1f0403b93602d\out/private.rs
+
+D:\antigravity_creativity\MacDock\target\release\build\thiserror/b180ab2dd43885b7\out\libthiserror-b180ab2dd43885b7.rmeta: C:\Users\Swapn\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\thiserror-2.0.27\src\lib.rs C:\Users\Swapn\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\thiserror-2.0.27\src\aserror.rs C:\Users\Swapn\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\thiserror-2.0.27\src\display.rs C:\Users\Swapn\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\thiserror-2.0.27\src\var.rs C:\Users\Swapn\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\thiserror-2.0.27\src\private.rs D:\antigravity_creativity\MacDock\target\release\build\thiserror/2db1f0403b93602d\out/private.rs
+
+C:\Users\Swapn\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\thiserror-2.0.27\src\lib.rs:
+C:\Users\Swapn\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\thiserror-2.0.27\src\aserror.rs:
+C:\Users\Swapn\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\thiserror-2.0.27\src\display.rs:
+C:\Users\Swapn\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\thiserror-2.0.27\src\var.rs:
+C:\Users\Swapn\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\thiserror-2.0.27\src\private.rs:
+D:\antigravity_creativity\MacDock\target\release\build\thiserror/2db1f0403b93602d\out/private.rs:
+
+# env-dep:OUT_DIR=D:\\antigravity_creativity\\MacDock\\target\\release\\build\\thiserror/2db1f0403b93602d\\out
