@@ -30,6 +30,13 @@ use crate::dock::magnification::{BarAction, DockLayout};
 use crate::models::{DockConfig, DockItem, DockPosition, ThemeMode};
 use crate::windows::system_status::SystemStatus;
 
+use std::sync::atomic::{AtomicBool, Ordering};
+static TRASH_NONEMPTY: AtomicBool = AtomicBool::new(false);
+
+pub fn set_trash_nonempty(nonempty: bool) {
+    TRASH_NONEMPTY.store(nonempty, Ordering::Relaxed);
+}
+
 /// Direct2D + DirectWrite premultiplied ARGB layered renderer for the Dock shelf.
 pub struct DockRenderer {
     d2d_factory: ID2D1Factory,
@@ -884,13 +891,25 @@ impl DockRenderer {
                 }
             }
 
-            // Built-in crisp vector macOS Big Sur-style squircle icons for shell/UWP daily apps.
+            // Unified macOS Big Sur / Sequoia squircle icons across the ENTIRE Dock.
             let target_lower = item.target.to_ascii_lowercase();
             let name_lower = item.name.to_ascii_lowercase();
             if target_lower == "macdock:launchpad" {
                 self.draw_launchpad_icon(dst);
             } else if target_lower == "macdock:downloads" {
                 self.draw_downloads_icon(dst);
+            } else if item.is_trash {
+                self.draw_trash_icon(dst);
+            } else if name_lower == "file explorer" || target_lower.ends_with("\\explorer.exe") {
+                self.draw_finder_icon(dst);
+            } else if name_lower == "google chrome" || target_lower.ends_with("\\chrome.exe") {
+                self.draw_chrome_icon(dst);
+            } else if name_lower == "microsoft edge" || target_lower.ends_with("\\msedge.exe") {
+                self.draw_edge_icon(dst);
+            } else if name_lower == "vs code" || target_lower.ends_with("\\code.exe") {
+                self.draw_vscode_icon(dst);
+            } else if name_lower == "notepad" || target_lower.ends_with("\\notepad.exe") {
+                self.draw_notes_icon(dst);
             } else if target_lower == "ms-settings:" {
                 self.draw_settings_icon(dst);
             } else if target_lower.ends_with("\\wt.exe") {
@@ -917,12 +936,27 @@ impl DockRenderer {
                     item.icon_path.as_deref(),
                     item.icon_index,
                     item.primary_hwnd(),
-                );
+                ).cloned();
 
+                // Wrap third-party app icons inside a matching glossy macOS Big Sur squircle tile
+                // so EVERY icon on the Dock shares the exact same shape, corner radius, and polish.
                 if let Some(bitmap) = bmp {
+                    let (top_c, bot_c, rim_a) = if is_dark {
+                        (color(0.24, 0.26, 0.31, 0.96), color(0.14, 0.15, 0.19, 0.96), 0.24)
+                    } else {
+                        (color(1.0, 1.0, 1.0, 0.98), color(0.90, 0.92, 0.96, 0.98), 0.38)
+                    };
+                    let (sq, w) = self.draw_squircle_bg(dst, top_c, bot_c, rim_a);
+                    let inset = w * 0.14;
+                    let inner = D2D_RECT_F {
+                        left: sq.left + inset,
+                        top: sq.top + inset,
+                        right: sq.right - inset,
+                        bottom: sq.bottom - inset,
+                    };
                     self.rt.DrawBitmap(
-                        bitmap,
-                        Some(&dst),
+                        &bitmap,
+                        Some(&inner),
                         1.0,
                         D2D1_BITMAP_INTERPOLATION_MODE_LINEAR,
                         None,
@@ -1037,6 +1071,276 @@ impl DockRenderer {
             self.rt.DrawRoundedRectangle(&rr, &rim, 0.9, None);
         }
         (sq, sq.right - sq.left)
+    }
+
+    unsafe fn draw_finder_icon(&self, dst: D2D_RECT_F) {
+        // Iconic macOS Big Sur / Sequoia dual-tone smiling Finder face squircle.
+        let (sq, w) = self.draw_squircle_bg(dst, color(0.24, 0.72, 1.0, 1.0), color(0.08, 0.44, 0.96, 1.0), 0.28);
+        let cx = (sq.left + sq.right) * 0.5;
+        let cy = (sq.top + sq.bottom) * 0.5;
+        // Soft ice-white right half creating the signature split face silhouette.
+        let right_rr = D2D1_ROUNDED_RECT {
+            rect: D2D_RECT_F {
+                left: cx - w * 0.03,
+                top: sq.top,
+                right: sq.right,
+                bottom: sq.bottom,
+            },
+            radiusX: w * 0.20,
+            radiusY: w * 0.20,
+        };
+        if let Ok(wb) = self.rt.CreateSolidColorBrush(&color(0.92, 0.96, 1.0, 0.96), None) {
+            self.rt.FillRoundedRectangle(&right_rr, &wb);
+            // Flatten the inner left edge cleanly so split line is crisp.
+            self.rt.FillRectangle(&D2D_RECT_F {
+                left: cx - w * 0.03,
+                top: sq.top + w * 0.01,
+                right: cx + w * 0.14,
+                bottom: sq.bottom - w * 0.01,
+            }, &wb);
+        }
+        // Subtle blue diagonal nose bridge seam
+        if let Ok(nb) = self.rt.CreateSolidColorBrush(&color(0.08, 0.40, 0.88, 0.92), None) {
+            let sw = (w * 0.048).max(1.3);
+            self.rt.DrawLine(D2D_POINT_2F { x: cx + w * 0.02, y: sq.top + w * 0.16 }, D2D_POINT_2F { x: cx - w * 0.04, y: cy + w * 0.08 }, &nb, sw, None);
+            self.rt.DrawLine(D2D_POINT_2F { x: cx - w * 0.04, y: cy + w * 0.08 }, D2D_POINT_2F { x: cx + w * 0.05, y: cy + w * 0.10 }, &nb, sw, None);
+        }
+        // Dark crisp eyes & warm smile curve
+        if let Ok(kb) = self.rt.CreateSolidColorBrush(&color(0.09, 0.12, 0.18, 0.92), None) {
+            let ew = (w * 0.052).max(1.4);
+            // Left eye
+            self.rt.DrawLine(D2D_POINT_2F { x: cx - w * 0.22, y: sq.top + w * 0.28 }, D2D_POINT_2F { x: cx - w * 0.22, y: sq.top + w * 0.42 }, &kb, ew, None);
+            // Right eye
+            self.rt.DrawLine(D2D_POINT_2F { x: cx + w * 0.22, y: sq.top + w * 0.28 }, D2D_POINT_2F { x: cx + w * 0.22, y: sq.top + w * 0.42 }, &kb, ew, None);
+            // Smooth smiling arc across both halves
+            let segs = 16;
+            let sw = (w * 0.050).max(1.4);
+            for i in 0..segs {
+                let t0 = i as f32 / segs as f32;
+                let t1 = (i + 1) as f32 / segs as f32;
+                let a0 = 0.20 + t0 * (std::f32::consts::PI - 0.40);
+                let a1 = 0.20 + t1 * (std::f32::consts::PI - 0.40);
+                let rx = w * 0.30;
+                let ry = w * 0.18;
+                self.rt.DrawLine(
+                    D2D_POINT_2F { x: cx - a0.cos() * rx, y: cy + w * 0.09 + a0.sin() * ry },
+                    D2D_POINT_2F { x: cx - a1.cos() * rx, y: cy + w * 0.09 + a1.sin() * ry },
+                    &kb, sw, None,
+                );
+            }
+        }
+    }
+
+    unsafe fn draw_chrome_icon(&self, dst: D2D_RECT_F) {
+        // Glossy white macOS Big Sur squircle featuring the crisp tri-color Chrome wheel.
+        let (sq, w) = self.draw_squircle_bg(dst, color(1.0, 1.0, 1.0, 0.99), color(0.92, 0.93, 0.96, 0.99), 0.35);
+        let cx = (sq.left + sq.right) * 0.5;
+        let cy = (sq.top + sq.bottom) * 0.5;
+        let r_mid = w * 0.265;
+        let stroke = w * 0.175;
+        let seg_cols = [
+            (-std::f32::consts::FRAC_PI_2 - 0.6, 2.094, color(0.92, 0.26, 0.21, 1.0)), // Red
+            (0.0 - 0.05, 2.094, color(0.98, 0.74, 0.02, 1.0)),                         // Yellow
+            (2.05, 2.094, color(0.20, 0.66, 0.33, 1.0)),                               // Green
+        ];
+        for (start, span, col) in seg_cols {
+            if let Ok(b) = self.rt.CreateSolidColorBrush(&col, None) {
+                let steps = 14;
+                for i in 0..steps {
+                    let a0 = start + (i as f32 / steps as f32) * span;
+                    let a1 = start + ((i + 1) as f32 / steps as f32) * span;
+                    self.rt.DrawLine(
+                        D2D_POINT_2F { x: cx + a0.cos() * r_mid, y: cy + a0.sin() * r_mid },
+                        D2D_POINT_2F { x: cx + a1.cos() * r_mid, y: cy + a1.sin() * r_mid },
+                        &b, stroke, None,
+                    );
+                }
+            }
+        }
+        // White center ring + glossy blue orb
+        if let Ok(wb) = self.rt.CreateSolidColorBrush(&color(1.0, 1.0, 1.0, 1.0), None) {
+            self.rt.FillEllipse(&windows::Win32::Graphics::Direct2D::D2D1_ELLIPSE {
+                point: D2D_POINT_2F { x: cx, y: cy },
+                radiusX: w * 0.185,
+                radiusY: w * 0.185,
+            }, &wb);
+        }
+        if let Ok(bb) = self.rt.CreateSolidColorBrush(&color(0.26, 0.52, 0.96, 1.0), None) {
+            self.rt.FillEllipse(&windows::Win32::Graphics::Direct2D::D2D1_ELLIPSE {
+                point: D2D_POINT_2F { x: cx, y: cy },
+                radiusX: w * 0.145,
+                radiusY: w * 0.145,
+            }, &bb);
+        }
+    }
+
+    unsafe fn draw_edge_icon(&self, dst: D2D_RECT_F) {
+        // Glossy white macOS Big Sur squircle with vibrant blue-teal wave compass swirl.
+        let (sq, w) = self.draw_squircle_bg(dst, color(1.0, 1.0, 1.0, 0.99), color(0.92, 0.94, 0.98, 0.99), 0.35);
+        let cx = (sq.left + sq.right) * 0.5;
+        let cy = (sq.top + sq.bottom) * 0.5;
+        // Outer ocean blue-to-teal crescent ring
+        let r = w * 0.28;
+        let sw = w * 0.16;
+        let steps = 28;
+        for i in 0..steps {
+            let t = i as f32 / steps as f32;
+            let a0 = -std::f32::consts::PI * 0.85 + t * std::f32::consts::TAU * 0.92;
+            let a1 = a0 + (std::f32::consts::TAU * 0.92 / steps as f32) + 0.04;
+            let col = if t < 0.45 {
+                color(0.14 + t * 0.1, 0.80 - t * 0.2, 0.72 + t * 0.4, 1.0)
+            } else {
+                color(0.06, 0.46 + (1.0 - t) * 0.3, 0.94, 1.0)
+            };
+            if let Ok(b) = self.rt.CreateSolidColorBrush(&col, None) {
+                self.rt.DrawLine(
+                    D2D_POINT_2F { x: cx + a0.cos() * r, y: cy + a0.sin() * r },
+                    D2D_POINT_2F { x: cx + a1.cos() * r, y: cy + a1.sin() * r },
+                    &b, sw, None,
+                );
+            }
+        }
+        // Clean inner teal crest
+        if let Ok(wb) = self.rt.CreateSolidColorBrush(&color(1.0, 1.0, 1.0, 0.98), None) {
+            self.rt.FillEllipse(&windows::Win32::Graphics::Direct2D::D2D1_ELLIPSE {
+                point: D2D_POINT_2F { x: cx + w * 0.03, y: cy + w * 0.02 },
+                radiusX: w * 0.145,
+                radiusY: w * 0.145,
+            }, &wb);
+        }
+    }
+
+    unsafe fn draw_vscode_icon(&self, dst: D2D_RECT_F) {
+        // Deep slate-navy macOS squircle with the crisp sky-blue VS Code ribbon.
+        let (sq, w) = self.draw_squircle_bg(dst, color(0.16, 0.19, 0.28, 1.0), color(0.09, 0.11, 0.17, 1.0), 0.25);
+        let cx = (sq.left + sq.right) * 0.5;
+        let cy = (sq.top + sq.bottom) * 0.5;
+        let sw = (w * 0.135).max(3.2);
+        if let Ok(b1) = self.rt.CreateSolidColorBrush(&color(0.08, 0.54, 0.96, 1.0), None) {
+            self.rt.DrawLine(
+                D2D_POINT_2F { x: cx - w * 0.26, y: cy + w * 0.16 },
+                D2D_POINT_2F { x: cx + w * 0.18, y: cy - w * 0.24 },
+                &b1, sw, None,
+            );
+        }
+        if let Ok(b2) = self.rt.CreateSolidColorBrush(&color(0.18, 0.68, 1.0, 1.0), None) {
+            self.rt.DrawLine(
+                D2D_POINT_2F { x: cx - w * 0.26, y: cy - w * 0.16 },
+                D2D_POINT_2F { x: cx + w * 0.18, y: cy + w * 0.24 },
+                &b2, sw, None,
+            );
+            // Vertical right spine
+            self.rt.DrawLine(
+                D2D_POINT_2F { x: cx + w * 0.22, y: cy - w * 0.24 },
+                D2D_POINT_2F { x: cx + w * 0.22, y: cy + w * 0.24 },
+                &b2, sw * 1.15, None,
+            );
+        }
+    }
+
+    unsafe fn draw_notes_icon(&self, dst: D2D_RECT_F) {
+        // Iconic macOS Big Sur Notes squircle: warm amber header over crisp lined paper.
+        let (sq, w) = self.draw_squircle_bg(dst, color(1.0, 0.99, 0.95, 1.0), color(0.95, 0.93, 0.88, 1.0), 0.30);
+        // Warm golden header band across top 26%
+        let header_h = w * 0.27;
+        let hdr_rr = D2D1_ROUNDED_RECT {
+            rect: D2D_RECT_F {
+                left: sq.left,
+                top: sq.top,
+                right: sq.right,
+                bottom: sq.top + header_h,
+            },
+            radiusX: w * 0.20,
+            radiusY: w * 0.20,
+        };
+        if let Ok(yb) = self.rt.CreateSolidColorBrush(&color(0.99, 0.78, 0.16, 1.0), None) {
+            self.rt.FillRoundedRectangle(&hdr_rr, &yb);
+            // Square off bottom edge of header band
+            self.rt.FillRectangle(&D2D_RECT_F {
+                left: sq.left,
+                top: sq.top + header_h * 0.55,
+                right: sq.right,
+                bottom: sq.top + header_h,
+            }, &yb);
+        }
+        // Subtle dashed perforation & clean horizontal notebook lines
+        if let Ok(lb) = self.rt.CreateSolidColorBrush(&color(0.76, 0.74, 0.68, 0.65), None) {
+            for r_i in 0..3 {
+                let ly = sq.top + header_h + w * (0.17 + r_i as f32 * 0.19);
+                self.rt.DrawLine(
+                    D2D_POINT_2F { x: sq.left + w * 0.14, y: ly },
+                    D2D_POINT_2F { x: sq.right - w * 0.14, y: ly },
+                    &lb, (w * 0.028).max(1.0), None,
+                );
+            }
+        }
+    }
+
+    unsafe fn draw_trash_icon(&self, dst: D2D_RECT_F) {
+        // Authentic macOS frosted-silver tapered mesh Trash Can (with crumpled paper when non-empty).
+        let (sq, w) = self.draw_squircle_bg(dst, color(0.96, 0.97, 0.99, 0.96), color(0.82, 0.85, 0.90, 0.96), 0.35);
+        let cx = (sq.left + sq.right) * 0.5;
+        let top = sq.top + w * 0.24;
+        let bot = sq.bottom - w * 0.14;
+        let tw = w * 0.50;
+        let bw = w * 0.40;
+
+        // Crumpled paper hints peeking out when Recycle Bin has items (cached — zero per-frame Win32 calls)
+        if TRASH_NONEMPTY.load(Ordering::Relaxed) {
+            if let Ok(pb) = self.rt.CreateSolidColorBrush(&color(1.0, 1.0, 1.0, 0.96), None) {
+                self.rt.FillEllipse(&windows::Win32::Graphics::Direct2D::D2D1_ELLIPSE {
+                    point: D2D_POINT_2F { x: cx - w * 0.07, y: top - w * 0.01 },
+                    radiusX: w * 0.11,
+                    radiusY: w * 0.09,
+                }, &pb);
+                self.rt.FillEllipse(&windows::Win32::Graphics::Direct2D::D2D1_ELLIPSE {
+                    point: D2D_POINT_2F { x: cx + w * 0.09, y: top + w * 0.01 },
+                    radiusX: w * 0.09,
+                    radiusY: w * 0.08,
+                }, &pb);
+            }
+        }
+
+        // Tapered silver basket body
+        let body = D2D1_ROUNDED_RECT {
+            rect: D2D_RECT_F {
+                left: cx - bw * 0.54,
+                top: top + w * 0.04,
+                right: cx + bw * 0.54,
+                bottom: bot,
+            },
+            radiusX: w * 0.08,
+            radiusY: w * 0.08,
+        };
+        if let Ok(sb) = self.rt.CreateSolidColorBrush(&color(0.74, 0.77, 0.83, 0.95), None) {
+            self.rt.FillRoundedRectangle(&body, &sb);
+        }
+        // Subtle vertical metallic ribs
+        if let Ok(rb) = self.rt.CreateSolidColorBrush(&color(0.95, 0.96, 0.98, 0.72), None) {
+            for k in -2..=2 {
+                let lx = cx + k as f32 * (w * 0.085);
+                self.rt.DrawLine(
+                    D2D_POINT_2F { x: lx, y: top + w * 0.10 },
+                    D2D_POINT_2F { x: lx, y: bot - w * 0.06 },
+                    &rb, (w * 0.025).max(0.9), None,
+                );
+            }
+        }
+        // Glossy metallic oval rim at the top of the basket
+        if let Ok(rim) = self.rt.CreateSolidColorBrush(&color(0.62, 0.66, 0.73, 0.95), None) {
+            self.rt.FillEllipse(&windows::Win32::Graphics::Direct2D::D2D1_ELLIPSE {
+                point: D2D_POINT_2F { x: cx, y: top + w * 0.03 },
+                radiusX: tw * 0.48,
+                radiusY: w * 0.065,
+            }, &rim);
+        }
+        if let Ok(inner) = self.rt.CreateSolidColorBrush(&color(0.42, 0.46, 0.52, 0.85), None) {
+            self.rt.FillEllipse(&windows::Win32::Graphics::Direct2D::D2D1_ELLIPSE {
+                point: D2D_POINT_2F { x: cx, y: top + w * 0.03 },
+                radiusX: tw * 0.38,
+                radiusY: w * 0.042,
+            }, &inner);
+        }
     }
 
     unsafe fn draw_copilot_icon(&self, dst: D2D_RECT_F) {

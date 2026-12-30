@@ -211,6 +211,7 @@ impl DockAppState {
         let ipc_quit_msg = unsafe { RegisterWindowMessageW(PCWSTR(HSTRING::from(WM_IPC_QUIT).as_ptr())) };
 
         let last_recycle_nonempty = shortcut_resolver::is_recycle_bin_nonempty();
+        crate::dock::renderer::set_trash_nonempty(last_recycle_nonempty);
 
         let last_items_signature = compute_items_signature(&items);
 
@@ -1182,6 +1183,7 @@ unsafe extern "system" fn dock_wndproc(
                     let nonempty = shortcut_resolver::is_recycle_bin_nonempty();
                     if nonempty != state.last_recycle_nonempty {
                         state.last_recycle_nonempty = nonempty;
+                        crate::dock::renderer::set_trash_nonempty(nonempty);
                         state.renderer.icons.invalidate("__macdock_trash__");
                         state.render_frame();
                     }
