@@ -9,7 +9,7 @@
 [![Release](https://img.shields.io/badge/Release-v2.2.0-2EA043?style=flat-square)](https://github.com/swapniltake1/ai-creativity/releases/tag/v2.2.0)
 [![License](https://img.shields.io/badge/License-MIT-blue?style=flat-square)](#license)
 
-[Download Installer (`MacDock-Setup.exe`)](https://github.com/swapniltake1/ai-creativity/releases/download/v2.2.0/MacDock-Setup.exe) · [Direct HTTPS Link](https://raw.githubusercontent.com/swapniltake1/ai-creativity/main/releases/v2.2.0/MacDock-Setup.exe) · [Portable (`MacDock.exe`)](https://github.com/swapniltake1/ai-creativity/releases/download/v2.2.0/MacDock.exe) · [Installation](MacDock/docs/INSTALLATION.md) · [Recovery](MacDock/docs/TASKBAR_RECOVERY.md) · [Privacy](MacDock/docs/PRIVACY.md)
+[Download Installer (`MacDock-Setup.exe`)](https://github.com/swapniltake1/ai-creativity/releases/download/v2.2.0/MacDock-Setup.exe) · [MSIX Package (`MacDock-2.2.0.0-x64.msix`)](https://github.com/swapniltake1/ai-creativity/releases/download/v2.2.0/MacDock-2.2.0.0-x64.msix) · [Portable (`MacDock.exe`)](https://github.com/swapniltake1/ai-creativity/releases/download/v2.2.0/MacDock.exe) · [Installation](MacDock/docs/INSTALLATION.md) · [Recovery](MacDock/docs/TASKBAR_RECOVERY.md) · [Privacy](MacDock/docs/PRIVACY.md)
 
 </div>
 
@@ -48,6 +48,22 @@
     <td width="36%" align="center">
       <img src="MacDock/docs/screenshots/macdock-wifi-popover.png" alt="MacDock Wi-Fi Popover" />
       <br /><sub>Live Wi-Fi scanner popover (Native Wifi API)</sub>
+    </td>
+  </tr>
+</table>
+
+### Microsoft Store Assets (`1920×1080` PNG)
+![MacDock Super Hero Banner](MacDock/docs/store-assets/store-super-hero-no-title-1920x1080.png)
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="MacDock/docs/store-assets/screenshot-v22-dual-monitor-1920x1080.png" alt="MacDock Store Dual Monitor 1920x1080" />
+      <br /><sub>Store screenshot — Dual-Monitor Setup (`1920×1080` PNG)</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="MacDock/docs/store-assets/screenshot-v22-secondary-1920x1080.png" alt="MacDock Store Secondary Monitor 1920x1080" />
+      <br /><sub>Store screenshot — Secondary Monitor (`1920×1080` PNG)</sub>
     </td>
   </tr>
 </table>
