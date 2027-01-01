@@ -303,7 +303,14 @@ impl MacPopover {
                 let min_x = monitor.bounds.left + 8;
                 let max_x = monitor.bounds.right - phys_w + (SHADOW_PAD * st.scale) as i32 - 6;
                 st.win_x = desired_x.clamp(min_x, max_x.max(min_x));
-                st.win_y = anchor_top_px - (SHADOW_PAD * st.scale) as i32 + (4.0 * st.scale) as i32;
+                let raw_y = anchor_top_px - (SHADOW_PAD * st.scale) as i32 + (4.0 * st.scale) as i32;
+                // If anchored near bottom (e.g. from hidden-status-bar right-side pill), flip cleanly ABOVE the pill!
+                if raw_y + phys_h > monitor.bounds.bottom - 8 {
+                    let above_y = anchor_top_px - phys_h + (SHADOW_PAD * st.scale) as i32 - (8.0 * st.scale) as i32;
+                    st.win_y = above_y.max(monitor.bounds.top + 8);
+                } else {
+                    st.win_y = raw_y.max(monitor.bounds.top + 8);
+                }
             }
 
             st.visible = true;
@@ -579,10 +586,12 @@ fn build_spotlight_catalog(cfg: &DockConfig) -> Vec<SpotlightEntry> {
         }
     }
 
-    // 4. Deep Start Menu scan (up to depth 4, 500 shortcuts — never misses installed apps!)
+    // 4. Deep Start Menu + Desktop scan (up to depth 5, 550 shortcuts — never misses installed apps!)
     let roots = [
         dirs::data_dir().map(|d| d.join(r"Microsoft\Windows\Start Menu\Programs")),
         Some(PathBuf::from(r"C:\ProgramData\Microsoft\Windows\Start Menu\Programs")),
+        dirs::desktop_dir(),
+        Some(PathBuf::from(r"C:\Users\Public\Desktop")),
     ];
     for root_opt in roots.into_iter().flatten() {
         scan_shortcuts(&root_opt, 0, &mut seen, &mut out);
@@ -623,7 +632,7 @@ fn scan_shortcuts(
     seen: &mut std::collections::HashSet<String>,
     out: &mut Vec<SpotlightEntry>,
 ) {
-    if depth > 4 || out.len() > 500 {
+    if depth > 5 || out.len() > 600 {
         return;
     }
     let Ok(entries) = std::fs::read_dir(dir) else {

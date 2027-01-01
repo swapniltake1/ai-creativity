@@ -1,6 +1,7 @@
 pub mod animation;
 pub mod application_icons;
 pub mod control_center;
+pub mod desktop_widget;
 pub mod downloads_stack;
 pub mod expose;
 pub mod interactions;

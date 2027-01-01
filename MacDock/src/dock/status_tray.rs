@@ -36,21 +36,26 @@ use windows::Win32::UI::Controls::WM_MOUSELEAVE;
 
 use crate::dock::renderer::{color, is_dark_theme};
 use crate::models::{DockConfig, MonitorInfo};
-use crate::windows::system_status::{self, SystemStatus};
+use crate::windows::system_status::SystemStatus;
 
 pub const WM_MACDOCK_STATUS_MENU: u32 = WM_APP + 55;
+pub const PILL_CMD_MENU: usize = 1;
+pub const PILL_CMD_WIFI: usize = 2;
+pub const PILL_CMD_BATTERY: usize = 3;
+pub const PILL_CMD_CLOCK: usize = 4;
+pub const PILL_CMD_VOL_UP: usize = 5;
+pub const PILL_CMD_VOL_DOWN: usize = 6;
+pub const PILL_CMD_REPAINT: usize = 99;
 
 const STATUS_CLASS: PCWSTR = w!("MacDockStatusPillWindow");
 const SHADOW_PAD: f32 = 12.0;
-const PILL_H: f32 = 42.0;
+const PILL_H: f32 = 44.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum PillSection {
     Wifi,
-    Volume,
     Battery,
     Clock,
-    Menu,
 }
 
 /// Floating frosted-glass macOS-style System Status Pill displayed in the
@@ -196,7 +201,11 @@ impl StatusTrayPill {
         }
 
         let has_battery = self.status.battery_percent.is_some();
-        let pill_w: f32 = if has_battery { 238.0 } else { 184.0 };
+        let time_str = self.status.formatted_clock(cfg.clock_format_24h, cfg.show_clock_seconds, false);
+        let clk_w: f32 = (time_str.chars().count() as f32 * 7.2 + 12.0).clamp(58.0, 86.0);
+        let wifi_w: f32 = 30.0;
+        let bat_w: f32 = if has_battery { 54.0 } else { 0.0 };
+        let pill_w: f32 = 10.0 + wifi_w + (if has_battery { 4.0 + bat_w } else { 0.0 }) + 10.0 + clk_w + 10.0;
         self.width_dip = pill_w;
 
         let surf_w_dip = pill_w + SHADOW_PAD * 2.0;
@@ -327,8 +336,7 @@ impl StatusTrayPill {
             let cy = py0 + PILL_H * 0.5;
             let mut x = px0 + 10.0;
 
-            // 1. Wi-Fi icon
-            let wifi_w = 28.0;
+            // 1. Wi-Fi icon (opens native macOS Wi-Fi popover above the pill)
             if hover_section == Some(PillSection::Wifi) {
                 self.draw_hover_pill(x, py0 + 6.0, wifi_w, PILL_H - 12.0, is_dark);
             }
@@ -336,18 +344,8 @@ impl StatusTrayPill {
             sections.push((x, x + wifi_w, PillSection::Wifi));
             x += wifi_w + 4.0;
 
-            // 2. Volume icon
-            let vol_w = 28.0;
-            if hover_section == Some(PillSection::Volume) {
-                self.draw_hover_pill(x, py0 + 6.0, vol_w, PILL_H - 12.0, is_dark);
-            }
-            self.draw_volume_icon(x + vol_w * 0.5, cy, fg, fg_muted);
-            sections.push((x, x + vol_w, PillSection::Volume));
-            x += vol_w + 4.0;
-
-            // 3. Battery icon + %
+            // 2. Battery icon + % (opens native macOS Battery popover above the pill)
             if let Some(pct) = self.status.battery_percent {
-                let bat_w = 50.0;
                 if hover_section == Some(PillSection::Battery) {
                     self.draw_hover_pill(x, py0 + 6.0, bat_w, PILL_H - 12.0, is_dark);
                 }
@@ -356,57 +354,47 @@ impl StatusTrayPill {
                 x += bat_w + 4.0;
             }
 
-            // Thin divider before clock
+            // Thin divider before Time
             if let Ok(div) = self.rt.CreateSolidColorBrush(&border_col, None) {
                 self.rt.DrawLine(
-                    D2D_POINT_2F { x: x + 1.0, y: py0 + 10.0 },
-                    D2D_POINT_2F { x: x + 1.0, y: py0 + PILL_H - 10.0 },
+                    D2D_POINT_2F { x: x + 1.0, y: py0 + 11.0 },
+                    D2D_POINT_2F { x: x + 1.0, y: py0 + PILL_H - 11.0 },
                     &div,
                     1.0,
                     None,
                 );
             }
-            x += 7.0;
+            x += 6.0;
 
-            // 4. Date & Time
-            let clk_w = 68.0;
+            // 3. Time (+ subtle short date underneath when enabled; opens native macOS Calendar popover!)
             if hover_section == Some(PillSection::Clock) {
                 self.draw_hover_pill(x - 2.0, py0 + 5.0, clk_w + 4.0, PILL_H - 10.0, is_dark);
             }
-            draw_str(
-                &self.rt,
-                &self.status.time_text,
-                D2D_RECT_F {
-                    left: x,
-                    top: py0 + 4.0,
-                    right: x + clk_w,
-                    bottom: py0 + 23.0,
-                },
-                &self.fmt_time,
-                fg,
-            );
-            draw_str(
-                &self.rt,
-                &self.status.date_text,
-                D2D_RECT_F {
-                    left: x,
-                    top: py0 + 20.0,
-                    right: x + clk_w,
-                    bottom: py0 + 37.0,
-                },
-                &self.fmt_date,
-                fg_muted,
-            );
-            sections.push((x, x + clk_w, PillSection::Clock));
-            x += clk_w + 6.0;
-
-            // 5. MacDock / Taskbar menu chevron button
-            let menu_w = 24.0;
-            if hover_section == Some(PillSection::Menu) {
-                self.draw_hover_pill(x, py0 + 6.0, menu_w, PILL_H - 12.0, is_dark);
+            if cfg.show_clock_date {
+                draw_str(
+                    &self.rt,
+                    &time_str,
+                    D2D_RECT_F { left: x, top: py0 + 5.0, right: x + clk_w, bottom: py0 + 24.0 },
+                    &self.fmt_time,
+                    fg,
+                );
+                draw_str(
+                    &self.rt,
+                    &self.status.date_text,
+                    D2D_RECT_F { left: x, top: py0 + 21.0, right: x + clk_w, bottom: py0 + 38.0 },
+                    &self.fmt_date,
+                    fg_muted,
+                );
+            } else {
+                draw_str(
+                    &self.rt,
+                    &time_str,
+                    D2D_RECT_F { left: x, top: py0, right: x + clk_w, bottom: py0 + PILL_H },
+                    &self.fmt_time,
+                    fg,
+                );
             }
-            self.draw_chevron_icon(x + menu_w * 0.5, cy, fg);
-            sections.push((x, x + menu_w, PillSection::Menu));
+            sections.push((x, x + clk_w, PillSection::Clock));
 
             let _ = self.rt.EndDraw(None, None);
 
@@ -537,39 +525,6 @@ impl StatusTrayPill {
         }
     }
 
-    unsafe fn draw_volume_icon(&self, cx: f32, cy: f32, fg: D2D1_COLOR_F, muted: D2D1_COLOR_F) {
-        let is_muted = self.status.volume_muted || self.status.volume_percent == Some(0);
-        let c = if is_muted { muted } else { fg };
-        if let Ok(b) = self.rt.CreateSolidColorBrush(&c, None) {
-            // Speaker body + cone.
-            self.rt.FillRectangle(
-                &D2D_RECT_F {
-                    left: cx - 7.5,
-                    top: cy - 3.0,
-                    right: cx - 3.5,
-                    bottom: cy + 3.0,
-                },
-                &b,
-            );
-            self.rt.DrawLine(D2D_POINT_2F { x: cx - 4.0, y: cy - 2.6 }, D2D_POINT_2F { x: cx - 0.3, y: cy - 6.2 }, &b, 1.7, None);
-            self.rt.DrawLine(D2D_POINT_2F { x: cx - 4.0, y: cy + 2.6 }, D2D_POINT_2F { x: cx - 0.3, y: cy + 6.2 }, &b, 1.7, None);
-            self.rt.DrawLine(D2D_POINT_2F { x: cx - 0.3, y: cy - 6.2 }, D2D_POINT_2F { x: cx - 0.3, y: cy + 6.2 }, &b, 1.7, None);
-
-            if is_muted {
-                if let Ok(rb) = self.rt.CreateSolidColorBrush(&color(0.92, 0.28, 0.28, 0.95), None) {
-                    self.rt.DrawLine(D2D_POINT_2F { x: cx + 2.5, y: cy - 3.2 }, D2D_POINT_2F { x: cx + 7.5, y: cy + 3.2 }, &rb, 1.5, None);
-                    self.rt.DrawLine(D2D_POINT_2F { x: cx + 7.5, y: cy - 3.2 }, D2D_POINT_2F { x: cx + 2.5, y: cy + 3.2 }, &rb, 1.5, None);
-                }
-            } else {
-                let pct = self.status.volume_percent.unwrap_or(50);
-                self.rt.DrawLine(D2D_POINT_2F { x: cx + 3.0, y: cy - 2.5 }, D2D_POINT_2F { x: cx + 3.0, y: cy + 2.5 }, &b, 1.5, None);
-                if pct >= 40 {
-                    self.rt.DrawLine(D2D_POINT_2F { x: cx + 6.0, y: cy - 4.8 }, D2D_POINT_2F { x: cx + 6.0, y: cy + 4.8 }, &b, 1.5, None);
-                }
-            }
-        }
-    }
-
     unsafe fn draw_battery_icon(&self, x: f32, cy: f32, pct: u32, charging: bool, fg: D2D1_COLOR_F, is_dark: bool) {
         let bw = 20.0;
         let bh = 11.0;
@@ -651,13 +606,6 @@ impl StatusTrayPill {
             &self.fmt_pct,
             fg,
         );
-    }
-
-    unsafe fn draw_chevron_icon(&self, cx: f32, cy: f32, fg: D2D1_COLOR_F) {
-        if let Ok(b) = self.rt.CreateSolidColorBrush(&fg, None) {
-            self.rt.DrawLine(D2D_POINT_2F { x: cx - 4.2, y: cy + 2.0 }, D2D_POINT_2F { x: cx, y: cy - 2.4 }, &b, 1.6, None);
-            self.rt.DrawLine(D2D_POINT_2F { x: cx, y: cy - 2.4 }, D2D_POINT_2F { x: cx + 4.2, y: cy + 2.0 }, &b, 1.6, None);
-        }
     }
 
     fn ensure_surface(&mut self, phys_w: i32, phys_h: i32) -> bool {
@@ -762,22 +710,24 @@ unsafe extern "system" fn pill_wndproc(
         WM_LBUTTONUP => {
             let x = (lparam.0 as i16) as f32 / ctx.scale.max(1.0);
             if let Some((_, _, sec)) = ctx.sections.iter().find(|(l, r, _)| x >= *l && x <= *r) {
-                match sec {
-                    PillSection::Wifi | PillSection::Volume | PillSection::Battery => {
-                        system_status::open_quick_settings();
-                    }
-                    PillSection::Clock => {
-                        system_status::open_notifications();
-                    }
-                    PillSection::Menu => {
-                        let _ = PostMessageW(ctx.dock_hwnd, WM_MACDOCK_STATUS_MENU, WPARAM(1), LPARAM(0));
-                    }
-                }
+                let cmd = match sec {
+                    PillSection::Wifi => PILL_CMD_WIFI,
+                    PillSection::Battery => PILL_CMD_BATTERY,
+                    PillSection::Clock => PILL_CMD_CLOCK,
+                };
+                let _ = PostMessageW(ctx.dock_hwnd, WM_MACDOCK_STATUS_MENU, WPARAM(cmd), LPARAM(0));
             }
             LRESULT(0)
         }
+        0x020A => {
+            // WM_MOUSEWHEEL on right-side pill adjusts system volume smoothly.
+            let delta = ((wparam.0 >> 16) as u16) as i16;
+            let cmd = if delta > 0 { PILL_CMD_VOL_UP } else { PILL_CMD_VOL_DOWN };
+            let _ = PostMessageW(ctx.dock_hwnd, WM_MACDOCK_STATUS_MENU, WPARAM(cmd), LPARAM(0));
+            LRESULT(0)
+        }
         WM_RBUTTONUP => {
-            let _ = PostMessageW(ctx.dock_hwnd, WM_MACDOCK_STATUS_MENU, WPARAM(1), LPARAM(0));
+            let _ = PostMessageW(ctx.dock_hwnd, WM_MACDOCK_STATUS_MENU, WPARAM(PILL_CMD_MENU), LPARAM(0));
             LRESULT(0)
         }
         _ => DefWindowProcW(hwnd, msg, wparam, lparam),

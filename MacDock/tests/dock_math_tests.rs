@@ -331,3 +331,23 @@ fn v24_layout_honors_corner_style_and_separators_toggle() {
     assert!(pill.corner_radius > sharp.corner_radius);
     assert_eq!(pill.separators.len(), 1);
 }
+
+#[test]
+fn v301_status_bar_hide_and_widget_config_defaults() {
+    use macdock::models::WidgetStyle;
+    let old_json = r#"{"icon_size": 50}"#;
+    let mut cfg: DockConfig = serde_json::from_str(old_json).expect("v3 backwards compat");
+    assert!(cfg.show_menu_bar, "top menu bar visible by default");
+    assert!(cfg.show_desktop_widget, "desktop widget enabled by default");
+    assert_eq!(cfg.widget_style, WidgetStyle::Full);
+    assert_eq!(cfg.widget_style.next(), WidgetStyle::Compact);
+    assert_eq!(WidgetStyle::Compact.next(), WidgetStyle::Minimal);
+    assert_eq!(WidgetStyle::Minimal.next(), WidgetStyle::Full);
+    assert!(!cfg.widget_always_on_top);
+    cfg.widget_opacity = 5.0;
+    cfg.sanitize();
+    assert_eq!(cfg.widget_opacity, 0.96);
+    cfg.widget_opacity = 0.01;
+    cfg.sanitize();
+    assert_eq!(cfg.widget_opacity, 0.35);
+}

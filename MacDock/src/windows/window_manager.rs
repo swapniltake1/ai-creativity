@@ -37,6 +37,7 @@ const IGNORED_CLASSES: &[&str] = &[
     "MacDockExposeWindow",
     "MacDockNotifyWindow",
     "MacDockScratchpadWindow",
+    "MacDockWidgetWindow",
     "MacDockLaunchpadWindow",
     "MacDockSettingsWindow",
 ];

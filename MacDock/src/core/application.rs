@@ -31,6 +31,11 @@ use crate::dock::control_center::{
     POP_CMD_TOGGLE_AWAKE, POP_CMD_TOGGLE_FOCUS, POP_CMD_TOGGLE_THEME, POP_CMD_TRIM_RAM,
     WM_MACDOCK_POPOVER_CMD,
 };
+use crate::dock::desktop_widget::{
+    DesktopWidget, WDG_CMD_AWAKE, WDG_CMD_FOCUS, WDG_CMD_HIDE, WDG_CMD_MOVED, WDG_CMD_NOTES,
+    WDG_CMD_RESET_POS, WDG_CMD_SEARCH, WDG_CMD_STYLE_NEXT, WDG_CMD_TOGGLE_TOP,
+    WM_MACDOCK_WIDGET_CMD,
+};
 use crate::dock::downloads_stack::DownloadsStack;
 use crate::dock::expose::ExposeOverlay;
 use crate::dock::interactions::DockInteractionState;
@@ -55,7 +60,10 @@ use crate::dock::secondary_display::{
     ExtraDisplay, WM_MACDOCK_EXTRA_CLICK, WM_MACDOCK_EXTRA_LEAVE, WM_MACDOCK_EXTRA_MOVE,
     WM_MACDOCK_EXTRA_RCLICK,
 };
-use crate::dock::status_tray::{StatusTrayPill, WM_MACDOCK_STATUS_MENU};
+use crate::dock::status_tray::{
+    StatusTrayPill, PILL_CMD_BATTERY, PILL_CMD_CLOCK, PILL_CMD_MENU, PILL_CMD_REPAINT,
+    PILL_CMD_VOL_DOWN, PILL_CMD_VOL_UP, PILL_CMD_WIFI, WM_MACDOCK_STATUS_MENU,
+};
 use crate::models::application::normalize_app_id;
 use crate::models::{
     DockConfig, DockItem, DockPosition, HotCornerAction, MonitorInfo, MonitorTarget, PinnedApp,
@@ -185,6 +193,7 @@ struct DockAppState {
     notifications: Option<NotificationManager>,
     expose: Option<ExposeOverlay>,
     scratchpad: Option<QuickScratchpad>,
+    widget: Option<DesktopWidget>,
     focus_remaining_secs: Option<u32>,
     last_hot_corner: Option<u8>,
     last_sys_snap: SystemSnapshot,
@@ -263,6 +272,7 @@ impl DockAppState {
             notifications: None,
             expose: None,
             scratchpad: None,
+            widget: None,
             focus_remaining_secs: None,
             last_hot_corner: None,
             last_sys_snap: SystemSnapshot::default(),
@@ -323,8 +333,15 @@ impl DockAppState {
                 let _ = ShowWindow(self.hwnd, if cfg.visible && !prim_fs { SW_SHOWNA } else { SW_HIDE });
             }
             if let Some(mb) = &mut self.menu_bar {
-                let show_top = cfg.visible && !prim_fs && cfg.taskbar_mode == TaskbarMode::HideNative;
+                let show_top = cfg.visible && !prim_fs && cfg.taskbar_mode == TaskbarMode::HideNative && cfg.show_menu_bar;
                 mb.sync_visibility(show_top, &self.active_monitor, cfg);
+            }
+            if let Some(pill) = &mut self.status_pill {
+                let show_pill = cfg.visible && !prim_fs && cfg.taskbar_mode == TaskbarMode::HideNative && !cfg.show_menu_bar;
+                pill.set_visible(show_pill);
+                if show_pill {
+                    pill.render(cfg, &self.active_monitor);
+                }
             }
             if !prim_fs {
                 self.render_frame();
@@ -407,6 +424,9 @@ impl DockAppState {
         self.sync_menu_bar(&cfg);
         self.sync_status_pill(&cfg);
         self.sync_extra_displays(&cfg);
+        if let Some(w) = &mut self.widget {
+            w.sync(&cfg, &self.active_monitor, &self.system_status, self.focus_remaining_secs);
+        }
         system_status::set_keep_awake(cfg.keep_awake_enabled);
         if let Some(mb) = &mut self.menu_bar {
             mb.set_focus_and_awake(self.focus_remaining_secs, cfg.keep_awake_enabled);
@@ -468,7 +488,7 @@ impl DockAppState {
     }
 
     fn sync_menu_bar(&mut self, cfg: &DockConfig) {
-        let show_top = cfg.visible && cfg.taskbar_mode == TaskbarMode::HideNative;
+        let show_top = cfg.visible && cfg.taskbar_mode == TaskbarMode::HideNative && cfg.show_menu_bar;
         if let Some(mb) = &mut self.menu_bar {
             if let Some(active) = self.running_apps.iter().find(|r| r.is_active) {
                 mb.set_active_app(active.name.clone());
@@ -559,10 +579,17 @@ impl DockAppState {
         }
     }
 
-    fn sync_status_pill(&mut self, _cfg: &DockConfig) {
-        // The authentic macOS Top Menu Bar replaces the separate bottom-right status pill in Mode B.
+    fn sync_status_pill(&mut self, cfg: &DockConfig) {
+        // When Top Menu Bar is hidden in Mode B, show the sleek bottom-right Wi-Fi · Battery · Time pill!
+        let show_pill = cfg.visible
+            && cfg.taskbar_mode == TaskbarMode::HideNative
+            && !cfg.show_menu_bar
+            && cfg.show_status_tray;
         if let Some(pill) = &mut self.status_pill {
-            pill.set_visible(false);
+            pill.set_visible(show_pill);
+            if show_pill {
+                pill.refresh_status_and_render(cfg, &self.active_monitor);
+            }
         }
     }
 
@@ -1008,6 +1035,10 @@ pub fn run(open_settings_on_start: bool, is_startup_launch: bool) -> i32 {
         state.notifications = NotificationManager::new();
         state.expose = ExposeOverlay::new();
         state.scratchpad = QuickScratchpad::new();
+        state.widget = DesktopWidget::new(hwnd);
+        if let Some(w) = &mut state.widget {
+            w.sync(&cfg_snap, &state.active_monitor, &state.system_status, state.focus_remaining_secs);
+        }
         system_status::set_keep_awake(cfg_snap.keep_awake_enabled);
         let init_st = SystemStatus::capture();
         state.last_sys_snap = SystemSnapshot {
@@ -1148,48 +1179,163 @@ unsafe extern "system" fn dock_wndproc(
             LRESULT(0)
         }
         WM_MACDOCK_STATUS_MENU => {
-            if wparam.0 == 99 {
-                let cfg = state.config.lock().unwrap().clone();
-                if let Some(pill) = &mut state.status_pill {
-                    pill.render(&cfg, &state.active_monitor);
+            let cfg = state.config.lock().unwrap().clone();
+            let scale = state.active_monitor.scale_factor();
+            let anchor_right = state.active_monitor.bounds.right - (cfg.screen_margin.max(8.0) * scale) as i32;
+            let anchor_bottom_pill_top = state.active_monitor.bounds.bottom - ((44.0 + cfg.screen_margin.max(8.0) + 4.0) * scale) as i32;
+            match wparam.0 {
+                PILL_CMD_REPAINT => {
+                    if let Some(pill) = &mut state.status_pill {
+                        pill.render(&cfg, &state.active_monitor);
+                    }
                 }
-            } else {
-                let visible = state.config.lock().unwrap().visible;
-                let tb_hidden = state.config.lock().unwrap().taskbar_mode == TaskbarMode::HideNative;
-                match TrayIcon::show_context_menu(hwnd, visible, tb_hidden) {
-                    TRAY_CMD_SETTINGS => state.open_settings(),
-                    TRAY_CMD_TOGGLE_VISIBILITY => {
-                        let mut cfg = state.config.lock().unwrap();
-                        cfg.visible = !cfg.visible;
-                        let snap = cfg.clone();
-                        drop(cfg);
-                        let _ = configuration::save_config(&snap);
-                        state.apply_config_change();
+                PILL_CMD_WIFI => {
+                    if let Some(pop) = &state.popover {
+                        pop.toggle(PopoverKind::Wifi, anchor_right, anchor_bottom_pill_top, &state.active_monitor, &cfg);
                     }
-                    TRAY_CMD_TOGGLE_TASKBAR_MODE => {
-                        let mut cfg = state.config.lock().unwrap();
-                        cfg.taskbar_mode = if cfg.taskbar_mode == TaskbarMode::HideNative {
-                            TaskbarMode::Coexist
-                        } else {
-                            TaskbarMode::HideNative
-                        };
-                        let snap = cfg.clone();
-                        drop(cfg);
-                        let _ = configuration::save_config(&snap);
-                        state.apply_config_change();
+                }
+                PILL_CMD_BATTERY => {
+                    if let Some(pop) = &state.popover {
+                        pop.toggle(PopoverKind::Battery, anchor_right, anchor_bottom_pill_top, &state.active_monitor, &cfg);
                     }
-                    TRAY_CMD_RESTORE_TASKBAR => {
-                        state.config.lock().unwrap().taskbar_mode = TaskbarMode::Coexist;
+                }
+                PILL_CMD_CLOCK => {
+                    if let Some(pop) = &state.popover {
+                        pop.toggle(PopoverKind::Calendar, anchor_right, anchor_bottom_pill_top, &state.active_monitor, &cfg);
+                    }
+                }
+                PILL_CMD_VOL_UP | PILL_CMD_VOL_DOWN => {
+                    let delta = if wparam.0 == PILL_CMD_VOL_UP { 4 } else { -4 };
+                    if let Some(pct) = system_status::nudge_audio_volume(delta) {
+                        state.system_status.volume_percent = Some(pct);
+                        state.system_status.volume_muted = false;
+                    }
+                }
+                PILL_CMD_MENU | _ => {
+                    let visible = cfg.visible;
+                    let tb_hidden = cfg.taskbar_mode == TaskbarMode::HideNative;
+                    match TrayIcon::show_context_menu(hwnd, visible, tb_hidden) {
+                        TRAY_CMD_SETTINGS => state.open_settings(),
+                        TRAY_CMD_TOGGLE_VISIBILITY => {
+                            let mut c = state.config.lock().unwrap();
+                            c.visible = !c.visible;
+                            let snap = c.clone();
+                            drop(c);
+                            let _ = configuration::save_config(&snap);
+                            state.apply_config_change();
+                        }
+                        TRAY_CMD_TOGGLE_TASKBAR_MODE => {
+                            let mut c = state.config.lock().unwrap();
+                            c.taskbar_mode = if c.taskbar_mode == TaskbarMode::HideNative {
+                                TaskbarMode::Coexist
+                            } else {
+                                TaskbarMode::HideNative
+                            };
+                            let snap = c.clone();
+                            drop(c);
+                            let _ = configuration::save_config(&snap);
+                            state.apply_config_change();
+                        }
+                        TRAY_CMD_RESTORE_TASKBAR => {
+                            state.config.lock().unwrap().taskbar_mode = TaskbarMode::Coexist;
+                            let snap = state.config.lock().unwrap().clone();
+                            let _ = configuration::save_config(&snap);
+                            recovery::restore_taskbar_safely();
+                            state.apply_config_change();
+                        }
+                        TRAY_CMD_QUIT => {
+                            let _ = DestroyWindow(hwnd);
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            LRESULT(0)
+        }
+        WM_MACDOCK_WIDGET_CMD => {
+            let cfg = state.config.lock().unwrap().clone();
+            match wparam.0 {
+                WDG_CMD_NOTES => {
+                    if let Some(sp) = &state.scratchpad {
+                        sp.toggle(&state.active_monitor, &cfg);
+                    }
+                }
+                WDG_CMD_FOCUS => {
+                    toggle_focus_timer_action(hwnd, state);
+                    if let Some(w) = &mut state.widget {
                         let snap = state.config.lock().unwrap().clone();
-                        let _ = configuration::save_config(&snap);
-                        recovery::restore_taskbar_safely();
-                        state.apply_config_change();
+                        w.sync(&snap, &state.active_monitor, &state.system_status, state.focus_remaining_secs);
                     }
-                    TRAY_CMD_QUIT => {
-                        let _ = DestroyWindow(hwnd);
-                    }
-                    _ => {}
                 }
+                WDG_CMD_AWAKE => {
+                    toggle_keep_awake_action(state);
+                    if let Some(w) = &mut state.widget {
+                        let snap = state.config.lock().unwrap().clone();
+                        w.sync(&snap, &state.active_monitor, &state.system_status, state.focus_remaining_secs);
+                    }
+                }
+                WDG_CMD_SEARCH => {
+                    if let Some(pop) = &state.popover {
+                        pop.toggle(PopoverKind::Spotlight, 0, 0, &state.active_monitor, &cfg);
+                    }
+                }
+                WDG_CMD_STYLE_NEXT => {
+                    let snap = {
+                        let mut c = state.config.lock().unwrap();
+                        c.widget_style = c.widget_style.next();
+                        c.clone()
+                    };
+                    let _ = configuration::save_config(&snap);
+                    if let Some(w) = &mut state.widget {
+                        w.sync(&snap, &state.active_monitor, &state.system_status, state.focus_remaining_secs);
+                    }
+                }
+                WDG_CMD_TOGGLE_TOP => {
+                    let snap = {
+                        let mut c = state.config.lock().unwrap();
+                        c.widget_always_on_top = !c.widget_always_on_top;
+                        c.clone()
+                    };
+                    let _ = configuration::save_config(&snap);
+                    if let Some(w) = &mut state.widget {
+                        w.sync(&snap, &state.active_monitor, &state.system_status, state.focus_remaining_secs);
+                    }
+                }
+                WDG_CMD_RESET_POS => {
+                    let snap = {
+                        let mut c = state.config.lock().unwrap();
+                        c.widget_x = None;
+                        c.widget_y = None;
+                        c.clone()
+                    };
+                    let _ = configuration::save_config(&snap);
+                    if let Some(w) = &mut state.widget {
+                        w.sync(&snap, &state.active_monitor, &state.system_status, state.focus_remaining_secs);
+                    }
+                }
+                WDG_CMD_HIDE => {
+                    let snap = {
+                        let mut c = state.config.lock().unwrap();
+                        c.show_desktop_widget = false;
+                        c.clone()
+                    };
+                    let _ = configuration::save_config(&snap);
+                    if let Some(w) = &mut state.widget {
+                        w.sync(&snap, &state.active_monitor, &state.system_status, state.focus_remaining_secs);
+                    }
+                }
+                WDG_CMD_MOVED => {
+                    let nx = (lparam.0 & 0xFFFF) as u16 as i16 as i32;
+                    let ny = ((lparam.0 >> 16) & 0xFFFF) as u16 as i16 as i32;
+                    let snap = {
+                        let mut c = state.config.lock().unwrap();
+                        c.widget_x = Some(nx);
+                        c.widget_y = Some(ny);
+                        c.clone()
+                    };
+                    let _ = configuration::save_config(&snap);
+                }
+                _ => {}
             }
             LRESULT(0)
         }
@@ -1348,6 +1494,14 @@ unsafe extern "system" fn dock_wndproc(
                                 mb.set_focus_and_awake(state.focus_remaining_secs, cfg.keep_awake_enabled);
                                 mb.render(&state.active_monitor, &cfg);
                             }
+                        }
+                        if let Some(pill) = &mut state.status_pill {
+                            if pill.is_visible() {
+                                pill.refresh_status_and_render(&cfg, &state.active_monitor);
+                            }
+                        }
+                        if let Some(w) = &mut state.widget {
+                            w.sync(&cfg, &state.active_monitor, &next, state.focus_remaining_secs);
                         }
                     }
                 }

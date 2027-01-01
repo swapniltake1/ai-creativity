@@ -43,7 +43,7 @@ use crate::dock::renderer::is_dark_theme;
 use crate::models::application::normalize_app_id;
 use crate::models::{
     AccentColor, AnimationSpeed, CornerStyle, DockConfig, DockPosition, IconStyle,
-    MonitorInfo, MonitorTarget, PinnedApp, TaskbarMode, ThemeMode,
+    MonitorInfo, MonitorTarget, PinnedApp, TaskbarMode, ThemeMode, WidgetStyle,
 };
 use crate::services::{configuration, logging, recovery};
 use crate::windows::{display_manager, shortcut_resolver, startup_manager};
@@ -62,11 +62,12 @@ enum Tab {
     General = 0,
     Appearance = 1,
     MenuBar = 2,
-    Alerts = 3,
-    Taskbar = 4,
-    Pinned = 5,
-    Displays = 6,
-    About = 7,
+    Widget = 3,
+    Alerts = 4,
+    Taskbar = 5,
+    Pinned = 6,
+    Displays = 7,
+    About = 8,
 }
 
 impl Tab {
@@ -75,6 +76,7 @@ impl Tab {
             Tab::General,
             Tab::Appearance,
             Tab::MenuBar,
+            Tab::Widget,
             Tab::Alerts,
             Tab::Taskbar,
             Tab::Pinned,
@@ -87,6 +89,7 @@ impl Tab {
             Tab::General => "General",
             Tab::Appearance => "Appearance",
             Tab::MenuBar => "Menu Bar",
+            Tab::Widget => "Desktop Widget",
             Tab::Alerts => "Alerts & Corners",
             Tab::Taskbar => "Taskbar & Hide",
             Tab::Pinned => "Pinned Apps",
@@ -127,6 +130,7 @@ enum HitAction {
     SetPosition(DockPosition),
     SetAnimSpeed(AnimationSpeed),
     // Menu Bar
+    ToggleShowMenuBar,
     ToggleMbMenus,
     ToggleMbCpuRam,
     ToggleMbWifi,
@@ -137,6 +141,11 @@ enum HitAction {
     ToggleClockSeconds,
     ToggleClockDate,
     ToggleKeepAwake,
+    // Desktop Widget
+    ToggleWidget,
+    SetWidgetStyle(WidgetStyle),
+    ToggleWidgetOnTop,
+    ResetWidgetPos,
     // Alerts & Hot Corners
     ToggleAutoNotifs,
     ToggleNotifyWifi,
@@ -181,6 +190,7 @@ enum SliderId {
     Transparency,
     ScreenMargin,
     MenuBarOpacity,
+    WidgetOpacity,
     FocusMinutes,
     NotifDuration,
 }
@@ -560,6 +570,7 @@ fn apply_slider(state: &mut SettingsState, slider: &SliderRegion, x: f32) {
             SliderId::Transparency => cfg.transparency = (val * 100.0).round() / 100.0,
             SliderId::ScreenMargin => cfg.screen_margin = val.round(),
             SliderId::MenuBarOpacity => cfg.menubar_opacity = (val * 100.0).round() / 100.0,
+            SliderId::WidgetOpacity => cfg.widget_opacity = (val * 100.0).round() / 100.0,
             SliderId::FocusMinutes => cfg.focus_timer_minutes = val.round() as u32,
             SliderId::NotifDuration => cfg.notification_duration_secs = val.round() as u32,
         }
@@ -681,6 +692,10 @@ fn handle_hit(hwnd: HWND, state: &mut SettingsState, action: HitAction) {
             let mut cfg = state.config.lock().unwrap();
             cfg.dot_style = cfg.dot_style.next();
         }
+        HitAction::ToggleShowMenuBar => {
+            let mut cfg = state.config.lock().unwrap();
+            cfg.show_menu_bar = !cfg.show_menu_bar;
+        }
         HitAction::ToggleMbMenus => {
             let mut cfg = state.config.lock().unwrap();
             cfg.show_menubar_menus = !cfg.show_menubar_menus;
@@ -724,6 +739,22 @@ fn handle_hit(hwnd: HWND, state: &mut SettingsState, action: HitAction) {
                 cfg.keep_awake_enabled
             };
             crate::windows::system_status::set_keep_awake(next);
+        }
+        HitAction::ToggleWidget => {
+            let mut cfg = state.config.lock().unwrap();
+            cfg.show_desktop_widget = !cfg.show_desktop_widget;
+        }
+        HitAction::SetWidgetStyle(ws) => {
+            state.config.lock().unwrap().widget_style = ws;
+        }
+        HitAction::ToggleWidgetOnTop => {
+            let mut cfg = state.config.lock().unwrap();
+            cfg.widget_always_on_top = !cfg.widget_always_on_top;
+        }
+        HitAction::ResetWidgetPos => {
+            let mut cfg = state.config.lock().unwrap();
+            cfg.widget_x = None;
+            cfg.widget_y = None;
         }
         HitAction::ToggleAutoNotifs => {
             let mut cfg = state.config.lock().unwrap();
@@ -1007,7 +1038,7 @@ unsafe fn paint_settings(hwnd: HWND, state: &mut SettingsState) {
         draw_text(&rt, "MacDock", rect(20.0, 32.0, SIDEBAR_W - 12.0, 58.0), fmt, text_primary);
     }
     if let Some(fmt) = &state.fmt_small {
-        draw_text(&rt, "v2.4.0 · macOS for Win 11", rect(20.0, 56.0, SIDEBAR_W - 12.0, 72.0), fmt, text_muted);
+        draw_text(&rt, "v3.0.1 · macOS for Win 11", rect(20.0, 56.0, SIDEBAR_W - 12.0, 72.0), fmt, text_muted);
     }
 
     // Sidebar tabs
@@ -1205,6 +1236,21 @@ unsafe fn paint_settings(hwnd: HWND, state: &mut SettingsState) {
             );
         }
         Tab::MenuBar => {
+            draw_section_label(&ctx, "STATUS BAR VISIBILITY & BOTTOM-RIGHT PILL", cx, &mut y, cw);
+            fill_card(&ctx, rect(cx, y, cx + cw, y + 44.0));
+            draw_toggle_row(
+                &ctx,
+                &mut state.hits,
+                cx,
+                y,
+                cw,
+                "Show Top Menu Bar (off = Wi-Fi, Battery & Time on right)",
+                cfg.show_menu_bar,
+                HitAction::ToggleShowMenuBar,
+                false,
+            );
+            y += 54.0;
+
             draw_section_label(&ctx, "TOP MENU BAR ITEMS (PRIMARY DISPLAY ONLY)", cx, &mut y, cw);
             let rows = [
                 ("Show File / Edit / View / Window / Help menus", cfg.show_menubar_menus, HitAction::ToggleMbMenus),
@@ -1218,14 +1264,14 @@ unsafe fn paint_settings(hwnd: HWND, state: &mut SettingsState) {
                 ("Show date next to time", cfg.show_clock_date, HitAction::ToggleClockDate),
                 ("Keep Awake / Caffeine mode (prevent sleep)", cfg.keep_awake_enabled, HitAction::ToggleKeepAwake),
             ];
-            let rh = 36.0;
+            let rh = 33.0;
             fill_card(&ctx, rect(cx, y, cx + cw, y + rh * rows.len() as f32));
             let total_r = rows.len();
             for (idx, (lbl, val, act)) in rows.into_iter().enumerate() {
                 if let Some(fmt) = ctx.fmt_body {
                     draw_text(&rt, lbl, rect(cx + 16.0, y, cx + cw - 72.0, y + rh), fmt, ctx.text_primary);
                 }
-                let sw = rect(cx + cw - 58.0, y + 7.0, cx + cw - 16.0, y + 29.0);
+                let sw = rect(cx + cw - 58.0, y + 5.5, cx + cw - 16.0, y + 27.5);
                 let tc = if val { ctx.accent } else if ctx.is_dark { col(0.32, 0.33, 0.37, 1.0) } else { col(0.80, 0.81, 0.84, 1.0) };
                 fill_rr(&rt, sw, 11.0, tc);
                 let kx = if val { sw.right - 20.0 } else { sw.left + 2.0 };
@@ -1234,11 +1280,45 @@ unsafe fn paint_settings(hwnd: HWND, state: &mut SettingsState) {
                 if idx + 1 < total_r { draw_divider(&ctx, cx + 16.0, cx + cw - 16.0, y + rh); }
                 y += rh;
             }
-            y += 14.0;
+            y += 12.0;
             fill_card(&ctx, rect(cx, y, cx + cw, y + 48.0 * 2.0));
             draw_slider_row(&ctx, &mut state.sliders, cx, y, cw, "Menu Bar Opacity", &format!("{:.0}%", cfg.menubar_opacity * 100.0), cfg.menubar_opacity, 0.35, 0.98, SliderId::MenuBarOpacity, true);
             y += 48.0;
             draw_slider_row(&ctx, &mut state.sliders, cx, y, cw, "Focus Timer Default", &format!("{} min", cfg.focus_timer_minutes), cfg.focus_timer_minutes as f32, 5.0, 90.0, SliderId::FocusMinutes, false);
+        }
+        Tab::Widget => {
+            draw_section_label(&ctx, "MACOS-STYLE DESKTOP WIDGET (DRAGGABLE ANYWHERE)", cx, &mut y, cw);
+            fill_card(&ctx, rect(cx, y, cx + cw, y + 44.0 * 2.0 + 48.0 * 2.0));
+            draw_toggle_row(&ctx, &mut state.hits, cx, y, cw, "Show Desktop Widget on screen", cfg.show_desktop_widget, HitAction::ToggleWidget, true);
+            y += 44.0;
+            draw_toggle_row(&ctx, &mut state.hits, cx, y, cw, "Keep widget floating Always on Top", cfg.widget_always_on_top, HitAction::ToggleWidgetOnTop, true);
+            y += 44.0;
+            draw_segmented_row(
+                &ctx, &mut state.hits, cx, y, cw, "Widget Style",
+                &[
+                    ("Full", cfg.widget_style == WidgetStyle::Full, HitAction::SetWidgetStyle(WidgetStyle::Full)),
+                    ("Compact", cfg.widget_style == WidgetStyle::Compact, HitAction::SetWidgetStyle(WidgetStyle::Compact)),
+                    ("Minimal", cfg.widget_style == WidgetStyle::Minimal, HitAction::SetWidgetStyle(WidgetStyle::Minimal)),
+                ],
+                true,
+            );
+            y += 48.0;
+            draw_slider_row(&ctx, &mut state.sliders, cx, y, cw, "Widget Opacity", &format!("{:.0}%", cfg.widget_opacity * 100.0), cfg.widget_opacity, 0.35, 0.96, SliderId::WidgetOpacity, false);
+            y += 62.0;
+
+            fill_card(&ctx, rect(cx, y, cx + cw, y + 114.0));
+            if let Some(fmt) = ctx.fmt_small {
+                draw_text(
+                    &rt,
+                    "Drag the widget anywhere on your desktop to place it — MacDock remembers its position automatically.\nFull shows Clock, Date, CPU/RAM/Battery gauges, Mini Calendar, and Notes/Focus/Awake/Search quick buttons.",
+                    rect(cx + 16.0, y + 10.0, cx + cw - 16.0, y + 60.0),
+                    fmt,
+                    text_muted,
+                );
+            }
+            let rst = rect(cx + 16.0, y + 68.0, cx + 210.0, y + 100.0);
+            draw_small_btn(&ctx, rst, "Reset Widget Position", false);
+            state.hits.push(HitRegion { rect: rst, action: HitAction::ResetWidgetPos });
         }
         Tab::Alerts => {
             draw_section_label(&ctx, "AUTOMATIC MAC-STYLE NOTIFICATIONS", cx, &mut y, cw);
@@ -1434,7 +1514,7 @@ unsafe fn paint_settings(hwnd: HWND, state: &mut SettingsState) {
             draw_section_label(&ctx, "MACDOCK FOR WINDOWS 11", cx, &mut y, cw);
             fill_card(&ctx, rect(cx, y, cx + cw, y + 150.0));
             if let Some(fmt) = ctx.fmt_body {
-                draw_text(&rt, "MacDock v2.4.0 (Native Rust + Direct2D + Win32 API)", rect(cx + 16.0, y + 10.0, cx + cw - 16.0, y + 34.0), fmt, text_primary);
+                draw_text(&rt, "MacDock v3.0.1 (Native Rust + Direct2D + Win32 API)", rect(cx + 16.0, y + 10.0, cx + cw - 16.0, y + 34.0), fmt, text_primary);
             }
             if let Some(fmt) = ctx.fmt_small {
                 let startup_status = if startup_manager::is_startup_enabled() { "Enabled" } else { "Disabled" };

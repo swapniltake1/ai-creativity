@@ -199,6 +199,32 @@ impl HotCornerAction {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
+pub enum WidgetStyle {
+    #[default]
+    Full,
+    Compact,
+    Minimal,
+}
+
+impl WidgetStyle {
+    pub fn label(self) -> &'static str {
+        match self {
+            WidgetStyle::Full => "Full",
+            WidgetStyle::Compact => "Compact",
+            WidgetStyle::Minimal => "Minimal",
+        }
+    }
+    pub fn next(self) -> Self {
+        match self {
+            WidgetStyle::Full => WidgetStyle::Compact,
+            WidgetStyle::Compact => WidgetStyle::Minimal,
+            WidgetStyle::Minimal => WidgetStyle::Full,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
 pub enum TaskbarMode {
     /// Mode A: Keep native Windows taskbar visible alongside MacDock (safe default).
     #[default]
@@ -326,6 +352,9 @@ pub struct DockConfig {
     pub launch_at_startup: bool,
     /// Monitor placement target.
     pub monitor: MonitorTarget,
+    /// Show the Top Menu Bar (Status Bar) on the primary monitor.
+    /// When hidden (`false`), a compact Wi-Fi + Battery + Time pill appears on the bottom-right next to the Dock.
+    pub show_menu_bar: bool,
     /// Top Menu Bar customization options (primary display only).
     pub show_menubar_menus: bool,
     pub show_cpu_ram_in_menubar: bool,
@@ -355,6 +384,13 @@ pub struct DockConfig {
     pub hot_corner_tr: HotCornerAction,
     pub hot_corner_bl: HotCornerAction,
     pub hot_corner_br: HotCornerAction,
+    /// Draggable macOS-style Desktop Widget settings.
+    pub show_desktop_widget: bool,
+    pub widget_style: WidgetStyle,
+    pub widget_always_on_top: bool,
+    pub widget_opacity: f32,
+    pub widget_x: Option<i32>,
+    pub widget_y: Option<i32>,
     /// User's pinned applications.
     pub pinned_apps: Vec<PinnedApp>,
 }
@@ -362,7 +398,7 @@ pub struct DockConfig {
 impl Default for DockConfig {
     fn default() -> Self {
         Self {
-            schema_version: 2,
+            schema_version: 3,
             position: DockPosition::Bottom,
             icon_size: 52.0,
             icon_spacing_scale: 1.0,
@@ -396,6 +432,7 @@ impl Default for DockConfig {
             show_status_tray: true,
             launch_at_startup: true,
             monitor: MonitorTarget::Primary,
+            show_menu_bar: true,
             show_menubar_menus: true,
             show_cpu_ram_in_menubar: true,
             show_menubar_wifi: true,
@@ -421,6 +458,12 @@ impl Default for DockConfig {
             hot_corner_tr: HotCornerAction::Notifications,
             hot_corner_bl: HotCornerAction::Launchpad,
             hot_corner_br: HotCornerAction::ShowDesktop,
+            show_desktop_widget: true,
+            widget_style: WidgetStyle::Full,
+            widget_always_on_top: false,
+            widget_opacity: 0.82,
+            widget_x: None,
+            widget_y: None,
             pinned_apps: Vec::new(),
         }
     }
@@ -435,6 +478,7 @@ impl DockConfig {
         self.transparency = self.transparency.clamp(0.15, 0.98);
         self.screen_margin = self.screen_margin.clamp(0.0, 48.0);
         self.menubar_opacity = self.menubar_opacity.clamp(0.35, 0.98);
+        self.widget_opacity = self.widget_opacity.clamp(0.35, 0.96);
         self.notification_duration_secs = self.notification_duration_secs.clamp(2, 10);
         self.focus_timer_minutes = self.focus_timer_minutes.clamp(5, 90);
     }
