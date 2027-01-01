@@ -255,6 +255,7 @@ impl DockRenderer {
 
     /// Renders a complete Dock frame onto the layered window at `(win_x, win_y)`
     /// in physical screen coordinates.
+    #[allow(clippy::too_many_arguments)]
     pub fn render(
         &mut self,
         hwnd: HWND,

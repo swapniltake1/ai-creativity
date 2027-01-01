@@ -81,6 +81,8 @@ struct WidgetState {
     drag_offset_y: i32,
     hits: Vec<HitBtn>,
     status: SystemStatus,
+    last_paint_sig: u64,
+    last_z_top: Option<bool>,
     _d2d: ID2D1Factory,
     _dw: IDWriteFactory,
     rt: ID2D1DCRenderTarget,
@@ -170,6 +172,8 @@ impl DesktopWidget {
                 drag_offset_y: 0,
                 hits: Vec::new(),
                 status: SystemStatus::capture(),
+                last_paint_sig: 0,
+                last_z_top: None,
                 _d2d: d2d,
                 _dw: dw.clone(),
                 rt,
@@ -249,10 +253,45 @@ impl DesktopWidget {
             st.win_x = st.win_x.clamp(monitor.bounds.left - 8, (monitor.bounds.right - 80).max(monitor.bounds.left));
             st.win_y = st.win_y.clamp(monitor.bounds.top - 8, (monitor.bounds.bottom - phys_h.min(120)).max(monitor.bounds.top));
 
-            paint_widget(self.hwnd, st);
+            // Compute a lightweight signature of all visible fields so idle 2s ticks skip
+            // D2D repaints, UpdateLayeredWindow, and SetWindowPos completely when nothing changed.
+            let sig = {
+                use std::hash::{Hash, Hasher};
+                let mut h = std::collections::hash_map::DefaultHasher::new();
+                st.is_dark.hash(&mut h);
+                (st.style as u8).hash(&mut h);
+                (st.opacity * 100.0).round().to_bits().hash(&mut h);
+                st.accent_rgb.0.to_bits().hash(&mut h);
+                st.accent_rgb.1.to_bits().hash(&mut h);
+                st.accent_rgb.2.to_bits().hash(&mut h);
+                st.keep_awake_on.hash(&mut h);
+                st.focus_secs.hash(&mut h);
+                st.clock_24h.hash(&mut h);
+                st.status.time_text.hash(&mut h);
+                st.status.date_text.hash(&mut h);
+                st.status.cpu_percent.hash(&mut h);
+                st.status.ram_percent.hash(&mut h);
+                st.status.battery_percent.hash(&mut h);
+                st.status.battery_charging.hash(&mut h);
+                st.status.wifi_signal.hash(&mut h);
+                st.status.uptime_text.hash(&mut h);
+                st.win_x.hash(&mut h);
+                st.win_y.hash(&mut h);
+                phys_w.hash(&mut h);
+                phys_h.hash(&mut h);
+                h.finish()
+            };
 
-            let z_order = if st.always_on_top { HWND_TOPMOST } else { HWND_BOTTOM };
-            let _ = SetWindowPos(self.hwnd, z_order, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+            if sig != st.last_paint_sig || !self.visible {
+                st.last_paint_sig = sig;
+                paint_widget(self.hwnd, st);
+            }
+
+            if st.last_z_top != Some(st.always_on_top) || !self.visible {
+                st.last_z_top = Some(st.always_on_top);
+                let z_order = if st.always_on_top { HWND_TOPMOST } else { HWND_BOTTOM };
+                let _ = SetWindowPos(self.hwnd, z_order, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+            }
             if !self.visible {
                 self.visible = true;
                 let _ = ShowWindow(self.hwnd, SW_SHOWNA);

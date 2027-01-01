@@ -55,9 +55,7 @@ impl DockAnimator {
     }
 
     pub fn reset_targets(&mut self) {
-        for t in &mut self.target_scales {
-            *t = 1.0;
-        }
+        self.target_scales.fill(1.0);
     }
 
     pub fn trigger_bounce(&mut self, item_id: &str) {

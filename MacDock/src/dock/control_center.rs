@@ -609,7 +609,7 @@ fn build_spotlight_catalog(cfg: &DockConfig) -> Vec<SpotlightEntry> {
                     Some((m, name, e.path()))
                 })
                 .collect();
-            files.sort_by(|a, b| b.0.cmp(&a.0));
+            files.sort_by_key(|b| std::cmp::Reverse(b.0));
             for (_, name, path) in files.into_iter().take(25) {
                 if seen.insert(format!("dl:{}", name.to_ascii_lowercase())) {
                     out.push(SpotlightEntry {

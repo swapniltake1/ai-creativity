@@ -61,8 +61,8 @@ use crate::dock::secondary_display::{
     WM_MACDOCK_EXTRA_RCLICK,
 };
 use crate::dock::status_tray::{
-    StatusTrayPill, PILL_CMD_BATTERY, PILL_CMD_CLOCK, PILL_CMD_MENU, PILL_CMD_REPAINT,
-    PILL_CMD_VOL_DOWN, PILL_CMD_VOL_UP, PILL_CMD_WIFI, WM_MACDOCK_STATUS_MENU,
+    StatusTrayPill, PILL_CMD_BATTERY, PILL_CMD_CLOCK, PILL_CMD_REPAINT, PILL_CMD_VOL_DOWN,
+    PILL_CMD_VOL_UP, PILL_CMD_WIFI, WM_MACDOCK_STATUS_MENU,
 };
 use crate::models::application::normalize_app_id;
 use crate::models::{
@@ -125,6 +125,7 @@ pub struct SingleInstanceGuard {
 impl SingleInstanceGuard {
     /// Returns `Ok(guard)` if this is the first running instance, or `Err(())`
     /// if another instance is already active.
+    #[allow(clippy::result_unit_err)]
     pub fn acquire() -> Result<Self, ()> {
         unsafe {
             let handle = CreateMutexW(None, false, SINGLE_INSTANCE_MUTEX).map_err(|_| ())?;
@@ -196,6 +197,7 @@ struct DockAppState {
     widget: Option<DesktopWidget>,
     focus_remaining_secs: Option<u32>,
     last_hot_corner: Option<u8>,
+    status_tick_count: u32,
     last_sys_snap: SystemSnapshot,
     extra_displays: Vec<ExtraDisplay>,
     appbar: DockAppBar,
@@ -275,6 +277,7 @@ impl DockAppState {
             widget: None,
             focus_remaining_secs: None,
             last_hot_corner: None,
+            status_tick_count: 0,
             last_sys_snap: SystemSnapshot::default(),
             extra_displays: Vec::new(),
             appbar: DockAppBar::new(hwnd),
@@ -798,11 +801,11 @@ impl DockAppState {
             }
             ContextAction::NewWindow => {
                 if let Some(item) = item_opt {
-                    if shortcut_resolver::launch_target(&item.target, &item.arguments).is_ok() {
-                        if self.config.lock().unwrap().bounce_on_launch {
-                            self.animator.trigger_bounce(&item.id);
-                            self.start_animation();
-                        }
+                    if shortcut_resolver::launch_target(&item.target, &item.arguments).is_ok()
+                        && self.config.lock().unwrap().bounce_on_launch
+                    {
+                        self.animator.trigger_bounce(&item.id);
+                        self.start_animation();
                     }
                 }
             }
@@ -1211,7 +1214,7 @@ unsafe extern "system" fn dock_wndproc(
                         state.system_status.volume_muted = false;
                     }
                 }
-                PILL_CMD_MENU | _ => {
+                _ => {
                     let visible = cfg.visible;
                     let tb_hidden = cfg.taskbar_mode == TaskbarMode::HideNative;
                     match TrayIcon::show_context_menu(hwnd, visible, tb_hidden) {
@@ -1439,6 +1442,7 @@ unsafe extern "system" fn dock_wndproc(
                     }
                 }
                 TIMER_STATUS_TICK => {
+                    state.status_tick_count = state.status_tick_count.wrapping_add(1);
                     let cfg = state.config.lock().unwrap().clone();
                     state.sync_fullscreen_state(&cfg);
                     let cur_dark = is_dark_theme(cfg.theme);
@@ -1454,35 +1458,44 @@ unsafe extern "system" fn dock_wndproc(
                         }
                     }
                     let next = SystemStatus::capture();
-                    let cur_snap = SystemSnapshot {
-                        wifi_connected: next.wifi_connected,
-                        wifi_ssid: next.wifi_ssid.clone(),
-                        battery_pct: next.battery_percent,
-                        battery_charging: next.battery_charging,
-                        volume_muted: next.volume_muted,
-                        monitor_count: state.monitors.len(),
-                        latest_download: latest_download_marker(),
-                    };
-                    let events = diff_notifications(&state.last_sys_snap, &cur_snap);
-                    state.last_sys_snap = cur_snap;
                     let mut unread_changed = false;
-                    if let Some(notif) = &state.notifications {
-                        for (title, body, kind, act) in events {
-                            let allowed = match kind {
-                                NoticeKind::Wifi => cfg.notify_wifi,
-                                NoticeKind::Battery => cfg.notify_battery,
-                                NoticeKind::Audio => cfg.notify_audio,
-                                NoticeKind::Display => cfg.notify_displays,
-                                NoticeKind::Download => cfg.notify_downloads,
-                                NoticeKind::Info => true,
-                            };
-                            if allowed {
-                                notif.push(title, body, kind, act, &state.active_monitor, &cfg);
+                    // Only scan Downloads directory every 3rd tick (~6s) and only when enabled,
+                    // dramatically reducing idle disk I/O.
+                    if cfg.auto_notifications_enabled {
+                        let latest_dl = if cfg.notify_downloads && (state.status_tick_count % 3 == 0) {
+                            latest_download_marker()
+                        } else {
+                            state.last_sys_snap.latest_download.clone()
+                        };
+                        let cur_snap = SystemSnapshot {
+                            wifi_connected: next.wifi_connected,
+                            wifi_ssid: next.wifi_ssid.clone(),
+                            battery_pct: next.battery_percent,
+                            battery_charging: next.battery_charging,
+                            volume_muted: next.volume_muted,
+                            monitor_count: state.monitors.len(),
+                            latest_download: latest_dl,
+                        };
+                        let events = diff_notifications(&state.last_sys_snap, &cur_snap);
+                        state.last_sys_snap = cur_snap;
+                        if let Some(notif) = &state.notifications {
+                            for (title, body, kind, act) in events {
+                                let allowed = match kind {
+                                    NoticeKind::Wifi => cfg.notify_wifi,
+                                    NoticeKind::Battery => cfg.notify_battery,
+                                    NoticeKind::Audio => cfg.notify_audio,
+                                    NoticeKind::Display => cfg.notify_displays,
+                                    NoticeKind::Download => cfg.notify_downloads,
+                                    NoticeKind::Info => true,
+                                };
+                                if allowed {
+                                    notif.push(title, body, kind, act, &state.active_monitor, &cfg);
+                                }
                             }
-                        }
-                        let unread = notif.unread_count();
-                        if let Some(mb) = &mut state.menu_bar {
-                            unread_changed = mb.set_unread_notifs(unread);
+                            let unread = notif.unread_count();
+                            if let Some(mb) = &mut state.menu_bar {
+                                unread_changed = mb.set_unread_notifs(unread);
+                            }
                         }
                     }
                     let force_sec_tick = cfg.show_clock_seconds || cfg.show_cpu_ram_in_menubar;

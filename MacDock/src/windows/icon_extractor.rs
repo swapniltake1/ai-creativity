@@ -397,14 +397,14 @@ fn hicon_to_bgra_premultiplied(hicon: HICON) -> Option<RgbaIcon> {
             }
 
             // Detect icons without an explicit alpha channel (all A == 0).
-            let has_alpha = pixels.chunks_exact(4).any(|p| p[3] != 0);
+            let has_alpha = pixels.as_chunks::<4>().0.iter().any(|p| p[3] != 0);
             if !has_alpha {
-                for p in pixels.chunks_exact_mut(4) {
+                for p in pixels.as_chunks_mut::<4>().0 {
                     p[3] = 255;
                 }
             } else {
                 // Premultiply RGB by alpha for Direct2D `D2D1_ALPHA_MODE_PREMULTIPLIED`.
-                for p in pixels.chunks_exact_mut(4) {
+                for p in pixels.as_chunks_mut::<4>().0 {
                     let a = p[3] as u32;
                     p[0] = ((p[0] as u32 * a + 127) / 255) as u8;
                     p[1] = ((p[1] as u32 * a + 127) / 255) as u8;
@@ -439,7 +439,9 @@ fn is_mostly_transparent(icon: &RgbaIcon) -> bool {
     }
     let opaque = icon
         .bgra_premultiplied
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .filter(|p| p[3] > 20)
         .count();
     opaque * 100 < total * 3

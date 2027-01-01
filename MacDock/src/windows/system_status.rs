@@ -114,6 +114,7 @@ impl SystemStatus {
 }
 
 /// Pure helper to format macOS-style Menu Bar clock strings.
+#[allow(clippy::too_many_arguments)]
 pub fn format_menubar_clock(
     day_of_week_idx: u16,
     day: u16,
@@ -220,7 +221,7 @@ fn query_ram_usage() -> (f32, f32, u32) {
         if GlobalMemoryStatusEx(&mut ms).is_err() || ms.ullTotalPhys == 0 {
             return (0.0, 0.0, 0);
         }
-        let gb = (1024.0 * 1024.0 * 1024.0) as f64;
+        let gb = 1024.0 * 1024.0 * 1024.0;
         let total = ms.ullTotalPhys as f64 / gb;
         let used = ms.ullTotalPhys.saturating_sub(ms.ullAvailPhys) as f64 / gb;
         (used as f32, total as f32, ms.dwMemoryLoad.min(100))
@@ -797,28 +798,59 @@ pub fn open_emoji_picker() {
 }
 
 pub fn lock_workstation() {
-    let _ = std::process::Command::new("rundll32.exe")
-        .args(["user32.dll,LockWorkStation"])
-        .spawn();
+    extern "system" {
+        fn LockWorkStation() -> i32;
+    }
+    unsafe {
+        if LockWorkStation() == 0 {
+            tracing::warn!("Win32 LockWorkStation returned 0");
+        }
+    }
 }
 
 pub fn open_task_view() {
     send_win_chord(VIRTUAL_KEY(0x09));
 }
 
-/// Copies a plain UTF-8 string to the Windows clipboard via `clip.exe` (zero unsafe GlobalAlloc boilerplate).
+/// Copies a plain UTF-8 string to the Windows clipboard using native Win32 APIs
+/// (`OpenClipboard` / `GlobalAlloc` / `SetClipboardData(CF_UNICODETEXT)`).
+/// Zero shell spawning, zero injection risk, instant execution.
 pub fn copy_text_to_clipboard(text: &str) {
-    use std::io::Write;
-    use std::process::{Command, Stdio};
-    if let Ok(mut child) = Command::new("cmd")
-        .args(["/C", "clip"])
-        .stdin(Stdio::piped())
-        .spawn()
-    {
-        if let Some(mut stdin) = child.stdin.take() {
-            let _ = stdin.write_all(text.as_bytes());
+    const CF_UNICODETEXT: u32 = 13;
+    const GMEM_MOVEABLE: u32 = 0x0002;
+    extern "system" {
+        fn OpenClipboard(hwnd: *mut core::ffi::c_void) -> i32;
+        fn EmptyClipboard() -> i32;
+        fn SetClipboardData(format: u32, hmem: *mut core::ffi::c_void) -> *mut core::ffi::c_void;
+        fn CloseClipboard() -> i32;
+        fn GlobalAlloc(flags: u32, bytes: usize) -> *mut core::ffi::c_void;
+        fn GlobalLock(hmem: *mut core::ffi::c_void) -> *mut core::ffi::c_void;
+        fn GlobalUnlock(hmem: *mut core::ffi::c_void) -> i32;
+        fn GlobalFree(hmem: *mut core::ffi::c_void) -> *mut core::ffi::c_void;
+    }
+    let wide: Vec<u16> = text.encode_utf16().chain(std::iter::once(0)).collect();
+    let byte_len = wide.len() * size_of::<u16>();
+    unsafe {
+        if OpenClipboard(std::ptr::null_mut()) == 0 {
+            tracing::warn!("OpenClipboard failed");
+            return;
         }
-        let _ = child.wait();
+        let _ = EmptyClipboard();
+        let hmem = GlobalAlloc(GMEM_MOVEABLE, byte_len);
+        if !hmem.is_null() {
+            let dst = GlobalLock(hmem) as *mut u16;
+            if !dst.is_null() {
+                std::ptr::copy_nonoverlapping(wide.as_ptr(), dst, wide.len());
+                let _ = GlobalUnlock(hmem);
+                if SetClipboardData(CF_UNICODETEXT, hmem).is_null() {
+                    let _ = GlobalFree(hmem);
+                    tracing::warn!("SetClipboardData failed");
+                }
+            } else {
+                let _ = GlobalFree(hmem);
+            }
+        }
+        let _ = CloseClipboard();
     }
 }
 

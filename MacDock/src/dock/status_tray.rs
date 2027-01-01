@@ -589,11 +589,7 @@ impl StatusTrayPill {
             );
         }
 
-        let label = if charging {
-            format!("{}%", pct)
-        } else {
-            format!("{}%", pct)
-        };
+        let label = format!("{}%", pct);
         draw_str(
             &self.rt,
             &label,

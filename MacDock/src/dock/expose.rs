@@ -142,7 +142,7 @@ impl ExposeOverlay {
             let s = st.scale;
             let count = wins.len().min(MAX_WINDOWS);
             let cols = if count <= 2 { count } else if count <= 6 { 3 } else { 4 };
-            let rows = (count + cols - 1) / cols;
+            let rows = count.div_ceil(cols);
 
             let max_w = (monitor.bounds.width() as f32 * 0.86) as i32;
             let pad = (22.0 * s) as i32;

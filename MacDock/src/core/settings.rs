@@ -17,8 +17,10 @@ pub fn load_or_init_config() -> Arc<Mutex<DockConfig>> {
 
 /// Resets configuration to clean defaults and persists it.
 pub fn reset_to_defaults(shared: &Arc<Mutex<DockConfig>>) {
-    let mut cfg = DockConfig::default();
-    cfg.pinned_apps = discover_default_pinned_apps();
+    let cfg = DockConfig {
+        pinned_apps: discover_default_pinned_apps(),
+        ..Default::default()
+    };
     *shared.lock().unwrap() = cfg.clone();
     let _ = configuration::save_config(&cfg);
 }

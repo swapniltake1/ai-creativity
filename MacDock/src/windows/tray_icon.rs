@@ -28,17 +28,19 @@ pub struct TrayIcon {
 
 impl TrayIcon {
     pub fn add(hwnd: HWND) -> Self {
-        let mut nid = NOTIFYICONDATAW::default();
-        nid.cbSize = size_of::<NOTIFYICONDATAW>() as u32;
-        nid.hWnd = hwnd;
-        nid.uID = 1;
-        nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
-        nid.uCallbackMessage = WM_MACDOCK_TRAY;
+        let mut nid = NOTIFYICONDATAW {
+            cbSize: size_of::<NOTIFYICONDATAW>() as u32,
+            hWnd: hwnd,
+            uID: 1,
+            uFlags: NIF_MESSAGE | NIF_ICON | NIF_TIP,
+            uCallbackMessage: WM_MACDOCK_TRAY,
+            ..Default::default()
+        };
 
         // Try our embedded application icon (resource ID 1), fallback to default app icon.
         unsafe {
             let hinst = GetModuleHandleW(None).unwrap_or_default();
-            let icon = LoadIconW(hinst, windows::core::PCWSTR(1 as *const u16))
+            let icon = LoadIconW(hinst, windows::core::PCWSTR(std::ptr::dangling::<u16>()))
                 .or_else(|_| LoadIconW(None, IDI_APPLICATION))
                 .unwrap_or(HICON(std::ptr::null_mut()));
             nid.hIcon = icon;
@@ -107,10 +109,12 @@ impl TrayIcon {
 impl Drop for TrayIcon {
     fn drop(&mut self) {
         if self.added {
-            let mut nid = NOTIFYICONDATAW::default();
-            nid.cbSize = size_of::<NOTIFYICONDATAW>() as u32;
-            nid.hWnd = self.hwnd;
-            nid.uID = self.id;
+            let nid = NOTIFYICONDATAW {
+                cbSize: size_of::<NOTIFYICONDATAW>() as u32,
+                hWnd: self.hwnd,
+                uID: self.id,
+                ..Default::default()
+            };
             unsafe {
                 let _ = Shell_NotifyIconW(NIM_DELETE, &nid);
             }

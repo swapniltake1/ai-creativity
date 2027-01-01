@@ -595,6 +595,7 @@ unsafe fn paint_notif(hwnd: HWND, st: &mut NotifState) {
     let _ = UpdateLayeredWindow(hwnd, None, Some(&dst_pt), Some(&sz), st.mem_dc, Some(&src_pt), COLORREF(0), Some(&blend), ULW_ALPHA);
 }
 
+#[allow(clippy::too_many_arguments)]
 unsafe fn draw_notice_row(
     rt: &ID2D1DCRenderTarget,
     fmt_title: &IDWriteTextFormat,

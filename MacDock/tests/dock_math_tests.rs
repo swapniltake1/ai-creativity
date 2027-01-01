@@ -160,11 +160,13 @@ fn config_atomic_persistence_and_sanitization() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("config.json");
 
-    let mut cfg = DockConfig::default();
-    cfg.icon_size = 999.0; // out of bounds -> should clamp to 96
-    cfg.transparency = -1.0; // should clamp to 0.15
-    cfg.position = DockPosition::Left;
-    cfg.launch_at_startup = true;
+    let mut cfg = DockConfig {
+        icon_size: 999.0, // out of bounds -> should clamp to 96
+        transparency: -1.0, // should clamp to 0.15
+        position: DockPosition::Left,
+        launch_at_startup: true,
+        ..Default::default()
+    };
     cfg.pinned_apps.push(PinnedApp::new("Explorer", r"C:\Windows\explorer.exe"));
 
     save_config_to(&path, &cfg).expect("save should succeed");
@@ -350,4 +352,71 @@ fn v301_status_bar_hide_and_widget_config_defaults() {
     cfg.widget_opacity = 0.01;
     cfg.sanitize();
     assert_eq!(cfg.widget_opacity, 0.35);
+}
+
+#[test]
+fn recovery_marker_atomic_write_and_clear() {
+    use macdock::services::recovery::{clear_recovery_marker_at, write_recovery_marker_at};
+    let dir = tempfile::tempdir().unwrap();
+    let marker = dir.path().join("taskbar_hidden.lock");
+    assert!(!marker.exists());
+    write_recovery_marker_at(&marker, 4242).expect("atomic marker write");
+    assert!(marker.exists());
+    assert_eq!(std::fs::read_to_string(&marker).unwrap(), "4242");
+    clear_recovery_marker_at(&marker).expect("clear marker");
+    assert!(!marker.exists());
+    // Clearing again must remain idempotent and safe.
+    clear_recovery_marker_at(&marker).expect("idempotent clear");
+}
+
+#[test]
+fn config_migration_and_corrupt_backup_preserve_data() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.json");
+    // Corrupt JSON must back up to .json.bak and safely return defaults.
+    std::fs::write(&path, "{broken json!!!").unwrap();
+    let (cfg, existed) = load_config_from(&path);
+    assert!(!existed);
+    assert_eq!(cfg.schema_version, 3);
+    assert!(path.with_extension("json.bak").exists());
+
+    // Saving over existing config uses crash-safe .tmp + .prev swap.
+    save_config_to(&path, &cfg).expect("atomic overwrite save");
+    assert!(!path.with_extension("json.tmp").exists());
+    assert!(!path.with_extension("json.prev").exists());
+    let (reloaded, ok) = load_config_from(&path);
+    assert!(ok);
+    assert_eq!(reloaded.schema_version, 3);
+}
+
+#[test]
+fn monitor_selection_falls_back_when_device_disconnected() {
+    use macdock::models::{MonitorInfo, MonitorTarget, Rect};
+    use macdock::windows::display_manager::select_target_monitor;
+    let mons = vec![
+        MonitorInfo {
+            index: 0,
+            device_name: r"\\.\DISPLAY1".to_string(),
+            bounds: Rect::new(0, 0, 1920, 1080),
+            work_area: Rect::new(0, 0, 1920, 1032),
+            dpi_x: 120,
+            dpi_y: 120,
+            is_primary: true,
+        },
+        MonitorInfo {
+            index: 1,
+            device_name: r"\\.\DISPLAY2".to_string(),
+            bounds: Rect::new(0, -1080, 1920, 0),
+            work_area: Rect::new(0, -1080, 1920, -48),
+            dpi_x: 96,
+            dpi_y: 96,
+            is_primary: false,
+        },
+    ];
+    let missing = MonitorTarget::Device {
+        name: r"\\.\DISPLAY9".to_string(),
+    };
+    let chosen = select_target_monitor(&missing, &mons);
+    assert!(chosen.is_primary, "must safely fall back to primary when saved monitor disconnects");
+    assert_eq!(chosen.scale_factor(), 1.25);
 }

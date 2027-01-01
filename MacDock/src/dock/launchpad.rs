@@ -306,7 +306,7 @@ fn collect_launchpad_apps(cfg: &DockConfig) -> Vec<LaunchpadApp> {
         scan_dir(&r, 0, &mut seen, &mut discovered);
     }
 
-    discovered.sort_by(|a, b| a.name.to_ascii_lowercase().cmp(&b.name.to_ascii_lowercase()));
+    discovered.sort_by_key(|a| a.name.to_ascii_lowercase());
     pinned.extend(discovered);
     pinned.truncate(MAX_APPS);
     pinned

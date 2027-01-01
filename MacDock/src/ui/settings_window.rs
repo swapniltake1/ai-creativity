@@ -361,7 +361,7 @@ pub fn open_settings_window(dock_hwnd: HWND, config: Arc<Mutex<DockConfig>>) -> 
             hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(),
             hIcon: windows::Win32::UI::WindowsAndMessaging::LoadIconW(
                 hinst,
-                windows::core::PCWSTR(1 as *const u16),
+                windows::core::PCWSTR(std::ptr::dangling::<u16>()),
             )
             .unwrap_or_default(),
             hbrBackground: HBRUSH(std::ptr::null_mut()),
@@ -487,7 +487,7 @@ unsafe extern "system" fn settings_wndproc(
         WM_MOUSEMOVE => {
             if let Some(state) = get_state(hwnd) {
                 let (x, y) = ptr_dip(lparam, state.dpi);
-                let now_tl = x >= 12.0 && x <= 76.0 && y >= 8.0 && y <= 34.0;
+                let now_tl = (12.0..=76.0).contains(&x) && (8.0..=34.0).contains(&y);
                 if now_tl != state.tl_hover {
                     state.tl_hover = now_tl;
                     let _ = InvalidateRect(hwnd, None, false);
@@ -934,8 +934,10 @@ fn handle_hit(hwnd: HWND, state: &mut SettingsState, action: HitAction) {
         }
         HitAction::RestoreDefaults => {
             let _ = configuration::delete_config();
-            let mut fresh = DockConfig::default();
-            fresh.pinned_apps = crate::core::startup::discover_default_pinned_apps();
+            let fresh = DockConfig {
+                pinned_apps: crate::core::startup::discover_default_pinned_apps(),
+                ..Default::default()
+            };
             *state.config.lock().unwrap() = fresh;
             let _ = startup_manager::sync_startup(true);
             recovery::restore_taskbar_safely();
@@ -1332,7 +1334,7 @@ unsafe fn paint_settings(hwnd: HWND, state: &mut SettingsState) {
             ];
             let rh = 34.0;
             fill_card(&ctx, rect(cx, y, cx + cw, y + rh * arows.len() as f32 + 44.0));
-            for (_idx, (lbl, val, act)) in arows.into_iter().enumerate() {
+            for (lbl, val, act) in arows {
                 if let Some(fmt) = ctx.fmt_body {
                     draw_text(&rt, lbl, rect(cx + 16.0, y, cx + cw - 72.0, y + rh), fmt, ctx.text_primary);
                 }
@@ -1588,6 +1590,7 @@ unsafe fn draw_divider(ctx: &PaintCtx, x0: f32, x1: f32, y: f32) {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 unsafe fn draw_toggle_row(
     ctx: &PaintCtx,
     hits: &mut Vec<HitRegion>,
@@ -1622,6 +1625,7 @@ unsafe fn draw_toggle_row(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 unsafe fn draw_radio_row(
     ctx: &PaintCtx,
     hits: &mut Vec<HitRegion>,
@@ -1652,6 +1656,7 @@ unsafe fn draw_radio_row(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 unsafe fn draw_segmented_row(
     ctx: &PaintCtx,
     hits: &mut Vec<HitRegion>,
@@ -1687,6 +1692,7 @@ unsafe fn draw_segmented_row(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 unsafe fn draw_slider_row(
     ctx: &PaintCtx,
     sliders: &mut Vec<SliderRegion>,

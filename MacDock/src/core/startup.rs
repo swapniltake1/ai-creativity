@@ -4,10 +4,12 @@ use crate::models::PinnedApp;
 
 /// Discovers commonly installed Windows 11 applications to pre-populate the Dock
 /// on first launch (only including executables that actually exist on this machine).
+type DefaultAppCandidate = (&'static str, &'static str, &'static str, Option<(&'static str, i32)>);
+
 pub fn discover_default_pinned_apps() -> Vec<PinnedApp> {
     let mut apps = Vec::new();
 
-    let candidates: &[(&str, &str, &str, Option<(&str, i32)>)] = &[
+    let candidates: &[DefaultAppCandidate] = &[
         (
             "File Explorer",
             r"C:\Windows\explorer.exe",
@@ -109,9 +111,10 @@ pub fn discover_default_pinned_apps() -> Vec<PinnedApp> {
         if exists {
             let mut app = PinnedApp::new(name, &target).with_args(args);
             if let Some((ic_path, ic_idx)) = icon_opt {
-                if Path::new(ic_path).exists() && !target.to_ascii_lowercase().ends_with("wt.exe") {
-                    app = app.with_icon(ic_path, ic_idx);
-                } else if target.eq_ignore_ascii_case("ms-settings:") && Path::new(ic_path).exists() {
+                if Path::new(ic_path).exists()
+                    && (!target.to_ascii_lowercase().ends_with("wt.exe")
+                        || target.eq_ignore_ascii_case("ms-settings:"))
+                {
                     app = app.with_icon(ic_path, ic_idx);
                 }
             }

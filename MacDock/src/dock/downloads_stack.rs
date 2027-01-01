@@ -51,7 +51,6 @@ struct DownloadEntry {
     ext_label: String,
     badge_color: D2D1_COLOR_F,
     age_text: String,
-    is_dir: bool,
 }
 
 struct HitRow {
@@ -265,12 +264,11 @@ fn read_recent_downloads(dir: &PathBuf) -> Vec<DownloadEntry> {
                 ext_label,
                 badge_color,
                 age_text,
-                is_dir,
             },
         ));
     }
 
-    list.sort_by(|a, b| b.0.cmp(&a.0));
+    list.sort_by_key(|b| std::cmp::Reverse(b.0));
     list.truncate(MAX_ITEMS);
     list.into_iter().map(|(_, e)| e).collect()
 }
@@ -530,7 +528,7 @@ unsafe fn paint_downloads(hwnd: HWND, st: &mut DlState, win_x: i32, win_y: i32, 
                     bottom: row_r.bottom,
                 },
                 &st.fmt_item,
-                if entry.is_dir { fg } else { fg },
+                fg,
             );
             draw_text(
                 &st.rt,

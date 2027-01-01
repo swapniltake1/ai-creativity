@@ -174,7 +174,7 @@ pub fn current_startup_command() -> Option<String> {
             let _ = RegCloseKey(hkey);
             return None;
         }
-        let mut buf = vec![0u16; (size as usize + 1) / 2];
+        let mut buf = vec![0u16; (size as usize).div_ceil(2)];
         let res = RegQueryValueExW(
             hkey,
             VALUE_NAME,

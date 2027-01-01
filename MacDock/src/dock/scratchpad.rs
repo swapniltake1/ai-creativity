@@ -217,8 +217,8 @@ impl QuickScratchpad {
             let _ = SendMessageW(pin_hwnd, WM_SETFONT, WPARAM(small_font.0 as usize), LPARAM(1));
             let _ = SendMessageW(clear_hwnd, WM_SETFONT, WPARAM(small_font.0 as usize), LPARAM(1));
 
-            let bg_brush = CreateSolidBrush(COLORREF(0x0022_1E_1C));
-            let edit_brush = CreateSolidBrush(COLORREF(0x002C_27_24));
+            let bg_brush = CreateSolidBrush(COLORREF(0x0022_1E1C));
+            let edit_brush = CreateSolidBrush(COLORREF(0x002C_2724));
 
             let st = Box::new(ScratchState {
                 edit_hwnd,
@@ -265,11 +265,11 @@ impl QuickScratchpad {
                 let _ = DeleteObject(st.bg_brush);
                 let _ = DeleteObject(st.edit_brush);
                 if st.is_dark {
-                    st.bg_brush = CreateSolidBrush(COLORREF(0x0024_1F_1D));
-                    st.edit_brush = CreateSolidBrush(COLORREF(0x002E_29_26));
+                    st.bg_brush = CreateSolidBrush(COLORREF(0x0024_1F1D));
+                    st.edit_brush = CreateSolidBrush(COLORREF(0x002E_2926));
                 } else {
-                    st.bg_brush = CreateSolidBrush(COLORREF(0x00F6_F4_F2));
-                    st.edit_brush = CreateSolidBrush(COLORREF(0x00FF_FD_FA));
+                    st.bg_brush = CreateSolidBrush(COLORREF(0x00F6_F4F2));
+                    st.edit_brush = CreateSolidBrush(COLORREF(0x00FF_FDFA));
                 }
             }
 
@@ -366,7 +366,7 @@ unsafe extern "system" fn scratch_wndproc(
             LRESULT(0)
         }
         WM_COMMAND if !ptr.is_null() => {
-            let id = (wparam.0 & 0xFFFF) as usize;
+            let id = wparam.0 & 0xFFFF;
             let code = ((wparam.0 >> 16) & 0xFFFF) as u32;
             let st = &mut *ptr;
             if id == ID_EDIT && code == EN_CHANGE {
@@ -390,11 +390,11 @@ unsafe extern "system" fn scratch_wndproc(
             let st = &*ptr;
             let hdc = HDC(wparam.0 as *mut _);
             if st.is_dark {
-                SetTextColor(hdc, COLORREF(0x00F6_F4_F2));
-                SetBkColor(hdc, COLORREF(0x002E_29_26));
+                SetTextColor(hdc, COLORREF(0x00F6_F4F2));
+                SetBkColor(hdc, COLORREF(0x002E_2926));
             } else {
-                SetTextColor(hdc, COLORREF(0x001E_1C_1A));
-                SetBkColor(hdc, COLORREF(0x00FF_FD_FA));
+                SetTextColor(hdc, COLORREF(0x001E_1C1A));
+                SetBkColor(hdc, COLORREF(0x00FF_FDFA));
             }
             LRESULT(st.edit_brush.0 as isize)
         }
@@ -402,11 +402,11 @@ unsafe extern "system" fn scratch_wndproc(
             let st = &*ptr;
             let hdc = HDC(wparam.0 as *mut _);
             if st.is_dark {
-                SetTextColor(hdc, COLORREF(0x00B8_B2_AC));
-                SetBkColor(hdc, COLORREF(0x0024_1F_1D));
+                SetTextColor(hdc, COLORREF(0x00B8_B2AC));
+                SetBkColor(hdc, COLORREF(0x0024_1F1D));
             } else {
-                SetTextColor(hdc, COLORREF(0x0058_54_50));
-                SetBkColor(hdc, COLORREF(0x00F6_F4_F2));
+                SetTextColor(hdc, COLORREF(0x0058_5450));
+                SetBkColor(hdc, COLORREF(0x00F6_F4F2));
             }
             LRESULT(st.bg_brush.0 as isize)
         }

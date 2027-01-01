@@ -163,10 +163,25 @@ fn backup_original_taskbar_state() {
         work_area: wa,
     };
     if let Some(parent) = path.parent() {
-        let _ = fs::create_dir_all(parent);
+        if let Err(err) = fs::create_dir_all(parent) {
+            tracing::error!("Failed to create backup dir {}: {}", parent.display(), err);
+            return;
+        }
     }
     if let Ok(json) = serde_json::to_string(&backup) {
-        let _ = fs::write(&path, json);
+        let tmp = path.with_extension("json.tmp");
+        let write_res = fs::File::create(&tmp).and_then(|mut f| {
+            use std::io::Write;
+            f.write_all(json.as_bytes())?;
+            f.sync_all()
+        });
+        if let Err(err) = write_res {
+            tracing::error!("Failed to write taskbar backup temp {}: {}", tmp.display(), err);
+            return;
+        }
+        if let Err(err) = fs::rename(&tmp, &path) {
+            tracing::error!("Failed to finalize taskbar backup {}: {}", path.display(), err);
+        }
     }
 }
 
@@ -191,12 +206,12 @@ fn restore_original_taskbar_state() {
                 set_work_area_in_memory(orig);
             }
         }
-        let _ = fs::remove_file(&path);
-    } else {
-        // Ensure auto-hide bit is cleared if recovery marker existed without backup file.
-        if recovery::was_taskbar_left_hidden() {
-            set_appbar_state(0);
+        if let Err(err) = fs::remove_file(&path) {
+            tracing::warn!("Could not delete taskbar backup {}: {}", path.display(), err);
         }
+    } else if recovery::was_taskbar_left_hidden() {
+        // Ensure auto-hide bit is cleared if recovery marker existed without backup file.
+        set_appbar_state(0);
     }
 }
 
@@ -205,7 +220,7 @@ fn restore_original_taskbar_state() {
 pub fn apply_taskbar_mode(mode: TaskbarMode) {
     match mode {
         TaskbarMode::Coexist => {
-            restore_native_taskbar();
+            let _ = restore_native_taskbar();
             recovery::clear_taskbar_hidden_marker();
         }
         TaskbarMode::HideNative => {
@@ -243,15 +258,17 @@ pub fn hide_native_taskbar() {
 }
 
 /// Restores all native Windows taskbar windows, AppBar state, and the original work area.
-/// Never touches explorer.exe process lifetime or permanent registry state.
-pub fn restore_native_taskbar() {
+/// Returns `true` when the primary Windows taskbar is confirmed visible afterwards
+/// (or when Explorer is not yet running). Never touches explorer.exe lifetime or registry.
+pub fn restore_native_taskbar() -> bool {
     crate::windows::process_monitor::set_suppress_native_taskbar(false);
     let bars = find_all_taskbars();
     tracing::info!("Restoring {} native Windows taskbar window(s)", bars.len());
     restore_original_taskbar_state();
     unsafe {
-        for hwnd in bars {
-            let _ = ShowWindow(hwnd, SW_SHOWNA);
+        for hwnd in &bars {
+            let _ = ShowWindow(*hwnd, SW_SHOWNA);
         }
     }
+    bars.is_empty() || is_native_taskbar_visible()
 }

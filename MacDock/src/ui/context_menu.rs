@@ -122,7 +122,7 @@ pub fn show_item_menu(hwnd: HWND, item: Option<&DockItem>) -> ContextAction {
             CMD_SETTINGS => ContextAction::OpenSettings,
             CMD_RESTORE_TASKBAR => ContextAction::RestoreTaskbar,
             CMD_SHOW_ALL_WINDOWS => ContextAction::ShowAllWindows,
-            x if x >= CMD_WINDOW_BASE && x < CMD_WINDOW_BASE + 12 => {
+            x if (CMD_WINDOW_BASE..CMD_WINDOW_BASE + 12).contains(&x) => {
                 if let Some(app) = item {
                     if let Some(win) = app.windows.get(x - CMD_WINDOW_BASE) {
                         return ContextAction::ActivateWindow(win.hwnd);

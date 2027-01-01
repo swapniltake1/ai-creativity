@@ -57,6 +57,8 @@ impl ProcessMonitor {
                 );
                 if !h.0.is_null() {
                     hooks.push(h);
+                } else {
+                    tracing::warn!("SetWinEventHook failed for range ({}, {})", min_ev, max_ev);
                 }
             }
         }
