@@ -14,8 +14,8 @@ pub fn config_path() -> PathBuf {
 
 /// Migrates older persisted schemas forward safely without losing user preferences.
 pub fn migrate_config(cfg: &mut DockConfig) {
-    if cfg.schema_version < 3 {
-        cfg.schema_version = 3;
+    if cfg.schema_version < 4 {
+        cfg.schema_version = 4;
     }
     cfg.sanitize();
 }
@@ -92,7 +92,11 @@ pub fn save_config_to(path: &Path, config: &DockConfig) -> io::Result<()> {
         Ok(()) => {
             if had_existing {
                 if let Err(err) = fs::remove_file(&prev_path) {
-                    tracing::debug!("Could not remove temp backup {}: {}", prev_path.display(), err);
+                    tracing::debug!(
+                        "Could not remove temp backup {}: {}",
+                        prev_path.display(),
+                        err
+                    );
                 }
             }
             Ok(())

@@ -14,7 +14,10 @@ pub fn build_dock_items(config: &DockConfig, running_apps: &[RunningApp]) -> Vec
         let mut item = DockItem::from_pinned(pinned);
         let pid_norm = normalize_app_id(&pinned.target);
 
-        if let Some(run) = running_apps.iter().find(|r| apps_match(&pid_norm, &pinned.name, r)) {
+        if let Some(run) = running_apps
+            .iter()
+            .find(|r| apps_match(&pid_norm, &pinned.name, r))
+        {
             item.windows = run.windows.clone();
             item.is_active = run.is_active;
             item.is_running = !run.windows.is_empty();
@@ -90,22 +93,19 @@ fn apps_match(pinned_id: &str, pinned_name: &str, run: &RunningApp) -> bool {
     }
     // Special case: calc.exe wrapper launches CalculatorApp.exe (UWP)
     if pinned_id.ends_with("\\calc.exe")
-        && (run.name.eq_ignore_ascii_case("Calculator")
-            || run.id.contains("calculator"))
+        && (run.name.eq_ignore_ascii_case("Calculator") || run.id.contains("calculator"))
     {
         return true;
     }
     // Special case: ms-settings: launches SystemSettings.exe
     if pinned_id == "ms-settings:"
-        && (run.name.eq_ignore_ascii_case("Settings")
-            || run.id.contains("systemsettings"))
+        && (run.name.eq_ignore_ascii_case("Settings") || run.id.contains("systemsettings"))
     {
         return true;
     }
     // Special case: wt.exe WindowsApps alias matches WindowsTerminal.exe
     if pinned_id.ends_with("\\wt.exe")
-        && (run.id.ends_with("\\windowsterminal.exe")
-            || run.name.eq_ignore_ascii_case("Terminal"))
+        && (run.id.ends_with("\\windowsterminal.exe") || run.name.eq_ignore_ascii_case("Terminal"))
     {
         return true;
     }

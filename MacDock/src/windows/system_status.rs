@@ -2,11 +2,9 @@ use std::mem::size_of;
 use std::sync::Mutex;
 use windows::Win32::Foundation::HANDLE;
 use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
-use windows::Win32::Media::Audio::{
-    eConsole, eRender, IMMDeviceEnumerator, MMDeviceEnumerator,
-};
+use windows::Win32::Media::Audio::{eConsole, eRender, IMMDeviceEnumerator, MMDeviceEnumerator};
 use windows::Win32::NetworkManagement::WiFi::{
-    wlan_intf_opcode_current_connection, wlan_interface_state_connected, WlanCloseHandle,
+    wlan_interface_state_connected, wlan_intf_opcode_current_connection, WlanCloseHandle,
     WlanEnumInterfaces, WlanFreeMemory, WlanGetAvailableNetworkList, WlanOpenHandle,
     WlanQueryInterface, WLAN_AVAILABLE_NETWORK_LIST, WLAN_CONNECTION_ATTRIBUTES,
     WLAN_INTERFACE_INFO_LIST,
@@ -21,8 +19,7 @@ use windows::Win32::System::SystemInformation::{
 };
 use windows::Win32::System::Threading::{GetCurrentProcess, GetSystemTimes};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VIRTUAL_KEY,
-    VK_LWIN,
+    SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VIRTUAL_KEY, VK_LWIN,
 };
 
 static PREV_CPU_TIMES: Mutex<(u64, u64, u64)> = Mutex::new((0, 0, 0));
@@ -207,7 +204,9 @@ fn query_cpu_percent() -> u32 {
             return 0;
         }
         let busy = total.saturating_sub(di);
-        ((busy as f64 / total as f64) * 100.0).round().clamp(0.0, 100.0) as u32
+        ((busy as f64 / total as f64) * 100.0)
+            .round()
+            .clamp(0.0, 100.0) as u32
     }
 }
 
@@ -382,7 +381,8 @@ fn query_wifi_status() -> (bool, u32, String) {
                     if qres == 0 && !data_ptr.is_null() {
                         let attrs = &*(data_ptr as *const WLAN_CONNECTION_ATTRIBUTES);
                         let signal = attrs.wlanAssociationAttributes.wlanSignalQuality.min(100);
-                        let ssid_len = (attrs.wlanAssociationAttributes.dot11Ssid.uSSIDLength as usize)
+                        let ssid_len = (attrs.wlanAssociationAttributes.dot11Ssid.uSSIDLength
+                            as usize)
                             .min(attrs.wlanAssociationAttributes.dot11Ssid.ucSSID.len());
                         let ssid = String::from_utf8_lossy(
                             &attrs.wlanAssociationAttributes.dot11Ssid.ucSSID[..ssid_len],
@@ -527,21 +527,15 @@ pub fn list_wifi_networks() -> Vec<WifiNetwork> {
             if list.dwNumberOfItems > 0 {
                 let info = &*list.InterfaceInfo.as_ptr();
                 let mut avail_ptr: *mut WLAN_AVAILABLE_NETWORK_LIST = std::ptr::null_mut();
-                if WlanGetAvailableNetworkList(
-                    handle,
-                    &info.InterfaceGuid,
-                    0,
-                    None,
-                    &mut avail_ptr,
-                ) == 0
+                if WlanGetAvailableNetworkList(handle, &info.InterfaceGuid, 0, None, &mut avail_ptr)
+                    == 0
                     && !avail_ptr.is_null()
                 {
                     let avail = &*avail_ptr;
                     let base = avail.Network.as_ptr();
                     for i in 0..avail.dwNumberOfItems as usize {
                         let n = &*base.add(i);
-                        let len = (n.dot11Ssid.uSSIDLength as usize)
-                            .min(n.dot11Ssid.ucSSID.len());
+                        let len = (n.dot11Ssid.uSSIDLength as usize).min(n.dot11Ssid.ucSSID.len());
                         let ssid = String::from_utf8_lossy(&n.dot11Ssid.ucSSID[..len])
                             .trim()
                             .to_string();
@@ -572,7 +566,11 @@ pub fn list_wifi_networks() -> Vec<WifiNetwork> {
         }
         let _ = WlanCloseHandle(handle, None);
     }
-    nets.sort_by(|a, b| b.connected.cmp(&a.connected).then_with(|| b.signal.cmp(&a.signal)));
+    nets.sort_by(|a, b| {
+        b.connected
+            .cmp(&a.connected)
+            .then_with(|| b.signal.cmp(&a.signal))
+    });
     nets.truncate(7);
     nets
 }
@@ -594,7 +592,9 @@ pub fn set_audio_volume(fraction: f32) -> bool {
         else {
             return false;
         };
-        let ok = vol.SetMasterVolumeLevelScalar(clamped, std::ptr::null()).is_ok();
+        let ok = vol
+            .SetMasterVolumeLevelScalar(clamped, std::ptr::null())
+            .is_ok();
         if ok && clamped > 0.01 {
             let _ = vol.SetMute(false, std::ptr::null());
         }
@@ -863,13 +863,22 @@ pub fn send_ctrl_key(key: u8) {
             ki: KEYBDINPUT {
                 wVk: k,
                 wScan: 0,
-                dwFlags: if up { KEYEVENTF_KEYUP } else { Default::default() },
+                dwFlags: if up {
+                    KEYEVENTF_KEYUP
+                } else {
+                    Default::default()
+                },
                 time: 0,
                 dwExtraInfo: 0,
             },
         },
     };
-    let inputs = [make(ctrl, false), make(vk, false), make(vk, true), make(ctrl, true)];
+    let inputs = [
+        make(ctrl, false),
+        make(vk, false),
+        make(vk, true),
+        make(ctrl, true),
+    ];
     unsafe {
         let _ = SendInput(&inputs, size_of::<INPUT>() as i32);
     }
@@ -883,7 +892,11 @@ pub fn send_vk(vk_code: u16) {
             ki: KEYBDINPUT {
                 wVk: k,
                 wScan: 0,
-                dwFlags: if up { KEYEVENTF_KEYUP } else { Default::default() },
+                dwFlags: if up {
+                    KEYEVENTF_KEYUP
+                } else {
+                    Default::default()
+                },
                 time: 0,
                 dwExtraInfo: 0,
             },
@@ -904,13 +917,22 @@ pub fn send_alt_tab() {
             ki: KEYBDINPUT {
                 wVk: k,
                 wScan: 0,
-                dwFlags: if up { KEYEVENTF_KEYUP } else { Default::default() },
+                dwFlags: if up {
+                    KEYEVENTF_KEYUP
+                } else {
+                    Default::default()
+                },
                 time: 0,
                 dwExtraInfo: 0,
             },
         },
     };
-    let inputs = [make(alt, false), make(tab, false), make(tab, true), make(alt, true)];
+    let inputs = [
+        make(alt, false),
+        make(tab, false),
+        make(tab, true),
+        make(alt, true),
+    ];
     unsafe {
         let _ = SendInput(&inputs, size_of::<INPUT>() as i32);
     }
@@ -925,13 +947,22 @@ pub fn send_alt_f4() {
             ki: KEYBDINPUT {
                 wVk: k,
                 wScan: 0,
-                dwFlags: if up { KEYEVENTF_KEYUP } else { Default::default() },
+                dwFlags: if up {
+                    KEYEVENTF_KEYUP
+                } else {
+                    Default::default()
+                },
                 time: 0,
                 dwExtraInfo: 0,
             },
         },
     };
-    let inputs = [make(alt, false), make(f4, false), make(f4, true), make(alt, true)];
+    let inputs = [
+        make(alt, false),
+        make(f4, false),
+        make(f4, true),
+        make(alt, true),
+    ];
     unsafe {
         let _ = SendInput(&inputs, size_of::<INPUT>() as i32);
     }
@@ -1023,7 +1054,11 @@ fn send_win_chord(key: VIRTUAL_KEY) {
             ki: KEYBDINPUT {
                 wVk: vk,
                 wScan: 0,
-                dwFlags: if up { KEYEVENTF_KEYUP } else { Default::default() },
+                dwFlags: if up {
+                    KEYEVENTF_KEYUP
+                } else {
+                    Default::default()
+                },
                 time: 0,
                 dwExtraInfo: 0,
             },

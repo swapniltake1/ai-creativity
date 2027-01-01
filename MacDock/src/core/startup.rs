@@ -4,18 +4,18 @@ use crate::models::PinnedApp;
 
 /// Discovers commonly installed Windows 11 applications to pre-populate the Dock
 /// on first launch (only including executables that actually exist on this machine).
-type DefaultAppCandidate = (&'static str, &'static str, &'static str, Option<(&'static str, i32)>);
+type DefaultAppCandidate = (
+    &'static str,
+    &'static str,
+    &'static str,
+    Option<(&'static str, i32)>,
+);
 
 pub fn discover_default_pinned_apps() -> Vec<PinnedApp> {
     let mut apps = Vec::new();
 
     let candidates: &[DefaultAppCandidate] = &[
-        (
-            "File Explorer",
-            r"C:\Windows\explorer.exe",
-            "",
-            None,
-        ),
+        ("File Explorer", r"C:\Windows\explorer.exe", "", None),
         (
             "Microsoft Edge",
             r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
@@ -58,12 +58,7 @@ pub fn discover_default_pinned_apps() -> Vec<PinnedApp> {
             "",
             None,
         ),
-        (
-            "Notepad",
-            r"C:\Windows\System32\notepad.exe",
-            "",
-            None,
-        ),
+        ("Notepad", r"C:\Windows\System32\notepad.exe", "", None),
         (
             "Photos",
             r"shell:AppsFolder\Microsoft.OneDrive.Photos_8wekyb3d8bbwe!OneDrive.App",
@@ -76,12 +71,7 @@ pub fn discover_default_pinned_apps() -> Vec<PinnedApp> {
             "",
             None,
         ),
-        (
-            "Calculator",
-            r"C:\Windows\System32\calc.exe",
-            "",
-            None,
-        ),
+        ("Calculator", r"C:\Windows\System32\calc.exe", "", None),
         (
             "Microsoft Store",
             r"shell:AppsFolder\Microsoft.WindowsStore_8wekyb3d8bbwe!App",
@@ -94,12 +84,7 @@ pub fn discover_default_pinned_apps() -> Vec<PinnedApp> {
             "",
             None,
         ),
-        (
-            "Settings",
-            "ms-settings:",
-            "",
-            None,
-        ),
+        ("Settings", "ms-settings:", "", None),
     ];
 
     for &(name, raw_target, args, icon_opt) in candidates {

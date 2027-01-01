@@ -14,14 +14,13 @@ use windows::Win32::Graphics::DirectWrite::{
     DWriteCreateFactory, IDWriteFactory, IDWriteTextFormat, DWRITE_FACTORY_TYPE_SHARED,
     DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT_BOLD,
     DWRITE_FONT_WEIGHT_MEDIUM, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_WEIGHT_SEMI_BOLD,
-    DWRITE_MEASURING_MODE_NATURAL, DWRITE_PARAGRAPH_ALIGNMENT_CENTER,
-    DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_TEXT_ALIGNMENT_TRAILING,
+    DWRITE_MEASURING_MODE_NATURAL, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_CENTER,
+    DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_TEXT_ALIGNMENT_TRAILING,
 };
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 use windows::Win32::Graphics::Gdi::{
     CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, SelectObject, AC_SRC_ALPHA,
-    AC_SRC_OVER, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, BLENDFUNCTION, DIB_RGB_COLORS, HBITMAP,
-    HDC,
+    AC_SRC_OVER, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, BLENDFUNCTION, DIB_RGB_COLORS, HBITMAP, HDC,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture};
@@ -227,13 +226,48 @@ impl MacPopover {
                 _d2d: d2d,
                 _dw: dw.clone(),
                 rt,
-                fmt_title: make_fmt(&dw, 14.5, DWRITE_FONT_WEIGHT_BOLD, DWRITE_TEXT_ALIGNMENT_LEADING)?,
-                fmt_bold: make_fmt(&dw, 12.6, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_LEADING)?,
-                fmt_body: make_fmt(&dw, 12.5, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_LEADING)?,
-                fmt_small: make_fmt(&dw, 11.0, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_LEADING)?,
-                fmt_center: make_fmt(&dw, 11.8, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_CENTER)?,
-                fmt_right: make_fmt(&dw, 11.5, DWRITE_FONT_WEIGHT_MEDIUM, DWRITE_TEXT_ALIGNMENT_TRAILING)?,
-                fmt_big: make_fmt(&dw, 28.0, DWRITE_FONT_WEIGHT_BOLD, DWRITE_TEXT_ALIGNMENT_LEADING)?,
+                fmt_title: make_fmt(
+                    &dw,
+                    14.5,
+                    DWRITE_FONT_WEIGHT_BOLD,
+                    DWRITE_TEXT_ALIGNMENT_LEADING,
+                )?,
+                fmt_bold: make_fmt(
+                    &dw,
+                    12.6,
+                    DWRITE_FONT_WEIGHT_SEMI_BOLD,
+                    DWRITE_TEXT_ALIGNMENT_LEADING,
+                )?,
+                fmt_body: make_fmt(
+                    &dw,
+                    12.5,
+                    DWRITE_FONT_WEIGHT_NORMAL,
+                    DWRITE_TEXT_ALIGNMENT_LEADING,
+                )?,
+                fmt_small: make_fmt(
+                    &dw,
+                    11.0,
+                    DWRITE_FONT_WEIGHT_NORMAL,
+                    DWRITE_TEXT_ALIGNMENT_LEADING,
+                )?,
+                fmt_center: make_fmt(
+                    &dw,
+                    11.8,
+                    DWRITE_FONT_WEIGHT_SEMI_BOLD,
+                    DWRITE_TEXT_ALIGNMENT_CENTER,
+                )?,
+                fmt_right: make_fmt(
+                    &dw,
+                    11.5,
+                    DWRITE_FONT_WEIGHT_MEDIUM,
+                    DWRITE_TEXT_ALIGNMENT_TRAILING,
+                )?,
+                fmt_big: make_fmt(
+                    &dw,
+                    28.0,
+                    DWRITE_FONT_WEIGHT_BOLD,
+                    DWRITE_TEXT_ALIGNMENT_LEADING,
+                )?,
                 mem_dc,
                 dib: HBITMAP(std::ptr::null_mut()),
                 dib_w: 0,
@@ -297,16 +331,19 @@ impl MacPopover {
 
             if kind == PopoverKind::Spotlight {
                 st.win_x = monitor.bounds.left + (monitor.bounds.width() - phys_w) / 2;
-                st.win_y = monitor.bounds.top + ((monitor.bounds.height() - phys_h) as f32 * 0.22) as i32;
+                st.win_y =
+                    monitor.bounds.top + ((monitor.bounds.height() - phys_h) as f32 * 0.22) as i32;
             } else {
                 let desired_x = anchor_right_px - phys_w + (SHADOW_PAD * st.scale) as i32;
                 let min_x = monitor.bounds.left + 8;
                 let max_x = monitor.bounds.right - phys_w + (SHADOW_PAD * st.scale) as i32 - 6;
                 st.win_x = desired_x.clamp(min_x, max_x.max(min_x));
-                let raw_y = anchor_top_px - (SHADOW_PAD * st.scale) as i32 + (4.0 * st.scale) as i32;
+                let raw_y =
+                    anchor_top_px - (SHADOW_PAD * st.scale) as i32 + (4.0 * st.scale) as i32;
                 // If anchored near bottom (e.g. from hidden-status-bar right-side pill), flip cleanly ABOVE the pill!
                 if raw_y + phys_h > monitor.bounds.bottom - 8 {
-                    let above_y = anchor_top_px - phys_h + (SHADOW_PAD * st.scale) as i32 - (8.0 * st.scale) as i32;
+                    let above_y = anchor_top_px - phys_h + (SHADOW_PAD * st.scale) as i32
+                        - (8.0 * st.scale) as i32;
                     st.win_y = above_y.max(monitor.bounds.top + 8);
                 } else {
                     st.win_y = raw_y.max(monitor.bounds.top + 8);
@@ -380,7 +417,11 @@ fn popover_size_dip(kind: PopoverKind, st: &PopoverState) -> (f32, f32) {
         PopoverKind::Calendar => (284.0, 296.0),
         PopoverKind::Spotlight => {
             let shown = filtered_spotlight(st).len().min(8) as f32;
-            let extra = if shown > 0.0 { 10.0 + shown * 46.0 } else { 0.0 };
+            let extra = if shown > 0.0 {
+                10.0 + shown * 46.0
+            } else {
+                0.0
+            };
             (580.0, 58.0 + extra)
         }
     }
@@ -392,17 +433,29 @@ pub fn eval_math_expr(expr: &str) -> Option<f64> {
     if clean.is_empty() || !clean.chars().any(|c| "+-*/".contains(c)) {
         return None;
     }
-    if !clean.chars().all(|c| c.is_ascii_digit() || ".+-*/()".contains(c)) {
+    if !clean
+        .chars()
+        .all(|c| c.is_ascii_digit() || ".+-*/()".contains(c))
+    {
         return None;
     }
-    struct Parser<'a> { s: &'a [u8], i: usize }
+    struct Parser<'a> {
+        s: &'a [u8],
+        i: usize,
+    }
     impl<'a> Parser<'a> {
         fn parse_expr(&mut self) -> Option<f64> {
             let mut v = self.parse_term()?;
             while self.i < self.s.len() {
                 match self.s[self.i] {
-                    b'+' => { self.i += 1; v += self.parse_term()?; }
-                    b'-' => { self.i += 1; v -= self.parse_term()?; }
+                    b'+' => {
+                        self.i += 1;
+                        v += self.parse_term()?;
+                    }
+                    b'-' => {
+                        self.i += 1;
+                        v -= self.parse_term()?;
+                    }
                     _ => break,
                 }
             }
@@ -412,11 +465,16 @@ pub fn eval_math_expr(expr: &str) -> Option<f64> {
             let mut v = self.parse_factor()?;
             while self.i < self.s.len() {
                 match self.s[self.i] {
-                    b'*' => { self.i += 1; v *= self.parse_factor()?; }
+                    b'*' => {
+                        self.i += 1;
+                        v *= self.parse_factor()?;
+                    }
                     b'/' => {
                         self.i += 1;
                         let d = self.parse_factor()?;
-                        if d == 0.0 { return None; }
+                        if d == 0.0 {
+                            return None;
+                        }
                         v /= d;
                     }
                     _ => break,
@@ -425,27 +483,48 @@ pub fn eval_math_expr(expr: &str) -> Option<f64> {
             Some(v)
         }
         fn parse_factor(&mut self) -> Option<f64> {
-            if self.i >= self.s.len() { return None; }
+            if self.i >= self.s.len() {
+                return None;
+            }
             if self.s[self.i] == b'(' {
                 self.i += 1;
                 let v = self.parse_expr()?;
-                if self.i < self.s.len() && self.s[self.i] == b')' { self.i += 1; Some(v) } else { None }
+                if self.i < self.s.len() && self.s[self.i] == b')' {
+                    self.i += 1;
+                    Some(v)
+                } else {
+                    None
+                }
             } else if self.s[self.i] == b'-' {
                 self.i += 1;
                 Some(-self.parse_factor()?)
             } else {
                 let start = self.i;
-                while self.i < self.s.len() && (self.s[self.i].is_ascii_digit() || self.s[self.i] == b'.') {
+                while self.i < self.s.len()
+                    && (self.s[self.i].is_ascii_digit() || self.s[self.i] == b'.')
+                {
                     self.i += 1;
                 }
-                if self.i == start { return None; }
-                std::str::from_utf8(&self.s[start..self.i]).ok()?.parse::<f64>().ok()
+                if self.i == start {
+                    return None;
+                }
+                std::str::from_utf8(&self.s[start..self.i])
+                    .ok()?
+                    .parse::<f64>()
+                    .ok()
             }
         }
     }
-    let mut p = Parser { s: clean.as_bytes(), i: 0 };
+    let mut p = Parser {
+        s: clean.as_bytes(),
+        i: 0,
+    };
     let val = p.parse_expr()?;
-    if p.i == p.s.len() && val.is_finite() { Some(val) } else { None }
+    if p.i == p.s.len() && val.is_finite() {
+        Some(val)
+    } else {
+        None
+    }
 }
 
 fn filtered_spotlight(st: &PopoverState) -> Vec<SpotlightEntry> {
@@ -462,7 +541,10 @@ fn filtered_spotlight(st: &PopoverState) -> Vec<SpotlightEntry> {
         let formatted = if (val - val.round()).abs() < 1e-9 {
             format!("{}", val.round() as i64)
         } else {
-            format!("{:.4}", val).trim_end_matches('0').trim_end_matches('.').to_string()
+            format!("{:.4}", val)
+                .trim_end_matches('0')
+                .trim_end_matches('.')
+                .to_string()
         };
         scored.push((
             1000,
@@ -493,12 +575,21 @@ fn filtered_spotlight(st: &PopoverState) -> Vec<SpotlightEntry> {
             0
         };
         if score > 0 {
-            let bonus = if sl.starts_with("Open Window") { 40 } else if sl == "Application" { 20 } else { 0 };
+            let bonus = if sl.starts_with("Open Window") {
+                40
+            } else if sl == "Application" {
+                20
+            } else {
+                0
+            };
             scored.push((score + bonus, e.clone()));
         }
     }
 
-    scored.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.name.len().cmp(&b.1.name.len())));
+    scored.sort_by(|a, b| {
+        b.0.cmp(&a.0)
+            .then_with(|| a.1.name.len().cmp(&b.1.name.len()))
+    });
     let mut results: Vec<SpotlightEntry> = scored.into_iter().take(7).map(|(_, e)| e).collect();
 
     // 3. Always offer Web Search fallback at bottom so Enter never does nothing.
@@ -525,7 +616,10 @@ fn build_spotlight_catalog(cfg: &DockConfig) -> Vec<SpotlightEntry> {
     let mut seen = std::collections::HashSet::new();
 
     // 1. Live open windows (instant multi-window switcher!)
-    for win in crate::windows::window_manager::enumerate_app_windows().into_iter().take(40) {
+    for win in crate::windows::window_manager::enumerate_app_windows()
+        .into_iter()
+        .take(40)
+    {
         let key = format!("win:{}", win.hwnd);
         if seen.insert(key) {
             out.push(SpotlightEntry {
@@ -552,28 +646,112 @@ fn build_spotlight_catalog(cfg: &DockConfig) -> Vec<SpotlightEntry> {
 
     // 3. Rich Quick MacDock & Windows System Commands
     let quick = [
-        ("Quick Notes Scratchpad", "Open floating persistent notes (Ctrl+Alt+S)", "macdock:scratchpad"),
-        ("Toggle Caffeine (Keep Awake)", "Prevent screen sleep (Ctrl+Alt+K)", "macdock:awake"),
-        ("Start / Stop Focus Timer", "Pomodoro timer in Menu Bar (Ctrl+Alt+F)", "macdock:focus"),
-        ("Trim MacDock Memory", "Free unused working-set RAM right now", "macdock:trimram"),
-        ("Mission Control (All Windows)", "View & switch all open windows (Ctrl+Alt+W)", "macdock:expose"),
-        ("Notifications Center", "View recent MacDock alerts & Win+N", "macdock:notifs"),
-        ("Clipboard History", "Open Windows clipboard history (Win+V)", "macdock:clipboard"),
-        ("Emoji Picker", "Insert emoji & symbols (Win+.)", "macdock:emoji"),
-        ("Toggle Light / Dark Theme", "Switch MacDock appearance immediately", "macdock:theme"),
-        ("MacDock Settings", "Customize Dock, Menu Bar & Multi-Monitor", "macdock:settings"),
-        ("Restore Windows Taskbar", "MacDock Recovery (Ctrl+Alt+R)", "macdock:restore"),
-        ("Downloads Folder", "Open your Downloads folder", "shell:Downloads"),
-        ("Task Manager", "Monitor CPU, RAM & running apps", "taskmgr.exe"),
-        ("Control Panel", "Classic Windows Control Panel", "control.exe"),
+        (
+            "Quick Notes Scratchpad",
+            "Open floating persistent notes (Ctrl+Alt+S)",
+            "macdock:scratchpad",
+        ),
+        (
+            "Toggle Caffeine (Keep Awake)",
+            "Prevent screen sleep (Ctrl+Alt+K)",
+            "macdock:awake",
+        ),
+        (
+            "Start / Stop Focus Timer",
+            "Pomodoro timer in Menu Bar (Ctrl+Alt+F)",
+            "macdock:focus",
+        ),
+        (
+            "Trim MacDock Memory",
+            "Free unused working-set RAM right now",
+            "macdock:trimram",
+        ),
+        (
+            "Mission Control (All Windows)",
+            "View & switch all open windows (Ctrl+Alt+W)",
+            "macdock:expose",
+        ),
+        (
+            "Notifications Center",
+            "View recent MacDock alerts & Win+N",
+            "macdock:notifs",
+        ),
+        (
+            "Clipboard History",
+            "Open Windows clipboard history (Win+V)",
+            "macdock:clipboard",
+        ),
+        (
+            "Emoji Picker",
+            "Insert emoji & symbols (Win+.)",
+            "macdock:emoji",
+        ),
+        (
+            "Toggle Light / Dark Theme",
+            "Switch MacDock appearance immediately",
+            "macdock:theme",
+        ),
+        (
+            "MacDock Settings",
+            "Customize Dock, Menu Bar & Multi-Monitor",
+            "macdock:settings",
+        ),
+        (
+            "Restore Windows Taskbar",
+            "MacDock Recovery (Ctrl+Alt+R)",
+            "macdock:restore",
+        ),
+        (
+            "Downloads Folder",
+            "Open your Downloads folder",
+            "shell:Downloads",
+        ),
+        (
+            "Task Manager",
+            "Monitor CPU, RAM & running apps",
+            "taskmgr.exe",
+        ),
+        (
+            "Control Panel",
+            "Classic Windows Control Panel",
+            "control.exe",
+        ),
         ("Lock Screen", "Lock Windows immediately", "macdock:lock"),
-        ("Wi-Fi Settings", "System Settings › Network", "ms-settings:network-wifi"),
-        ("Bluetooth Settings", "System Settings › Bluetooth", "ms-settings:bluetooth"),
-        ("Display Settings", "System Settings › Display", "ms-settings:display"),
-        ("Sound Settings", "System Settings › Sound", "ms-settings:sound"),
-        ("Battery Settings", "System Settings › Power & Battery", "ms-settings:powersleep"),
-        ("Apps & Features", "Installed Windows applications", "ms-settings:appsfeatures"),
-        ("Windows Update", "Check for system updates", "ms-settings:windowsupdate"),
+        (
+            "Wi-Fi Settings",
+            "System Settings › Network",
+            "ms-settings:network-wifi",
+        ),
+        (
+            "Bluetooth Settings",
+            "System Settings › Bluetooth",
+            "ms-settings:bluetooth",
+        ),
+        (
+            "Display Settings",
+            "System Settings › Display",
+            "ms-settings:display",
+        ),
+        (
+            "Sound Settings",
+            "System Settings › Sound",
+            "ms-settings:sound",
+        ),
+        (
+            "Battery Settings",
+            "System Settings › Power & Battery",
+            "ms-settings:powersleep",
+        ),
+        (
+            "Apps & Features",
+            "Installed Windows applications",
+            "ms-settings:appsfeatures",
+        ),
+        (
+            "Windows Update",
+            "Check for system updates",
+            "ms-settings:windowsupdate",
+        ),
     ];
     for (name, sub, tgt) in quick {
         if seen.insert(name.to_ascii_lowercase()) {
@@ -589,7 +767,9 @@ fn build_spotlight_catalog(cfg: &DockConfig) -> Vec<SpotlightEntry> {
     // 4. Deep Start Menu + Desktop scan (up to depth 5, 550 shortcuts — never misses installed apps!)
     let roots = [
         dirs::data_dir().map(|d| d.join(r"Microsoft\Windows\Start Menu\Programs")),
-        Some(PathBuf::from(r"C:\ProgramData\Microsoft\Windows\Start Menu\Programs")),
+        Some(PathBuf::from(
+            r"C:\ProgramData\Microsoft\Windows\Start Menu\Programs",
+        )),
         dirs::desktop_dir(),
         Some(PathBuf::from(r"C:\Users\Public\Desktop")),
     ];
@@ -597,24 +777,105 @@ fn build_spotlight_catalog(cfg: &DockConfig) -> Vec<SpotlightEntry> {
         scan_shortcuts(&root_opt, 0, &mut seen, &mut out);
     }
 
-    // 5. Recent Downloads files (top 25)
-    if let Some(dl_dir) = dirs::download_dir().or_else(|| dirs::home_dir().map(|h| h.join("Downloads"))) {
+    // 5. Quick Notes lines (searchable local notes from %APPDATA%\MacDock\notes.txt)
+    if let Some(cfg_dir) = dirs::config_dir() {
+        let notes_file = cfg_dir.join("MacDock").join("notes.txt");
+        if let Ok(raw) = std::fs::read_to_string(&notes_file) {
+            for line in raw
+                .lines()
+                .map(str::trim)
+                .filter(|l| !l.is_empty())
+                .take(30)
+            {
+                let preview: String = line.chars().take(64).collect();
+                if seen.insert(format!("note:{}", preview.to_ascii_lowercase())) {
+                    out.push(SpotlightEntry {
+                        name: preview,
+                        subtitle: "Quick Note • Press Enter to open Quick Notes".to_string(),
+                        target: "macdock:scratchpad".to_string(),
+                        args: String::new(),
+                    });
+                }
+            }
+        }
+    }
+
+    // 6. Local Clipboard History entries (only when feature enabled)
+    if cfg.clipboard_history_enabled {
+        let clip_entries = crate::services::clipboard_manager::load_from_path(
+            &crate::services::clipboard_manager::clipboard_path(),
+        );
+        for entry in clip_entries.into_iter().take(25) {
+            let preview: String = entry
+                .text
+                .lines()
+                .next()
+                .unwrap_or("")
+                .trim()
+                .chars()
+                .take(60)
+                .collect();
+            if preview.is_empty() {
+                continue;
+            }
+            let badge = if entry.pinned {
+                "Clipboard ★"
+            } else {
+                "Clipboard"
+            };
+            if seen.insert(format!("clip:{}", preview.to_ascii_lowercase())) {
+                out.push(SpotlightEntry {
+                    name: preview,
+                    subtitle: format!("{} • Press Enter to copy", badge),
+                    target: format!("macdock:copy:{}", entry.text),
+                    args: String::new(),
+                });
+            }
+        }
+    }
+
+    // 7. Consolidated System Monitor quick info (disk / cpu / ram / uptime)
+    let disk = crate::services::system_info::query_primary_disk();
+    if disk.total_gb > 0.0 {
+        out.push(SpotlightEntry {
+            name: crate::services::system_info::format_disk_summary(disk),
+            subtitle: "System Monitor • Storage (C:\\)".to_string(),
+            target: "explorer.exe".to_string(),
+            args: "C:\\".to_string(),
+        });
+    }
+
+    // 8. Recent Downloads files (top 25) with inline size metadata preview
+    if let Some(dl_dir) =
+        dirs::download_dir().or_else(|| dirs::home_dir().map(|h| h.join("Downloads")))
+    {
         if let Ok(rd) = std::fs::read_dir(&dl_dir) {
             let mut files: Vec<_> = rd
                 .flatten()
                 .filter_map(|e| {
                     let name = e.file_name().to_string_lossy().to_string();
-                    if name.starts_with('.') || name.eq_ignore_ascii_case("desktop.ini") { return None; }
-                    let m = e.metadata().ok()?.modified().ok()?;
-                    Some((m, name, e.path()))
+                    if name.starts_with('.') || name.eq_ignore_ascii_case("desktop.ini") {
+                        return None;
+                    }
+                    let meta = e.metadata().ok()?;
+                    let m = meta.modified().ok()?;
+                    let sz_kb = meta.len() / 1024;
+                    let sz_str = if meta.is_dir() {
+                        "Folder".to_string()
+                    } else if sz_kb >= 1024 {
+                        format!("{:.1} MB", sz_kb as f64 / 1024.0)
+                    } else {
+                        format!("{} KB", sz_kb.max(1))
+                    };
+                    Some((m, name, sz_str, e.path()))
                 })
                 .collect();
             files.sort_by_key(|b| std::cmp::Reverse(b.0));
-            for (_, name, path) in files.into_iter().take(25) {
+            for (_, name, sz_str, path) in files.into_iter().take(25) {
                 if seen.insert(format!("dl:{}", name.to_ascii_lowercase())) {
                     out.push(SpotlightEntry {
                         name,
-                        subtitle: "Downloads File".to_string(),
+                        subtitle: format!("Downloads • {}", sz_str),
                         target: path.to_string_lossy().to_string(),
                         args: String::new(),
                     });
@@ -649,7 +910,8 @@ fn scan_shortcuts(
         {
             if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
                 let lower = stem.to_ascii_lowercase();
-                if lower.contains("uninstall") || lower.contains("readme") || lower.contains("help") {
+                if lower.contains("uninstall") || lower.contains("readme") || lower.contains("help")
+                {
                     continue;
                 }
                 if seen.insert(lower) {
@@ -739,11 +1001,31 @@ unsafe fn paint_popover(hwnd: HWND, st: &mut PopoverState) {
         radiusY: 18.0,
     };
 
-    let bg = if is_dark { color(0.14, 0.15, 0.18, 0.94) } else { color(0.94, 0.95, 0.97, 0.94) };
-    let card_bg = if is_dark { color(0.22, 0.23, 0.27, 0.88) } else { color(1.0, 1.0, 1.0, 0.78) };
-    let border_col = if is_dark { color(1.0, 1.0, 1.0, 0.18) } else { color(0.0, 0.0, 0.0, 0.10) };
-    let fg = if is_dark { color(0.96, 0.97, 0.99, 0.98) } else { color(0.09, 0.10, 0.13, 0.95) };
-    let fg_muted = if is_dark { color(0.70, 0.72, 0.78, 0.85) } else { color(0.38, 0.40, 0.46, 0.85) };
+    let bg = if is_dark {
+        color(0.14, 0.15, 0.18, 0.94)
+    } else {
+        color(0.94, 0.95, 0.97, 0.94)
+    };
+    let card_bg = if is_dark {
+        color(0.22, 0.23, 0.27, 0.88)
+    } else {
+        color(1.0, 1.0, 1.0, 0.78)
+    };
+    let border_col = if is_dark {
+        color(1.0, 1.0, 1.0, 0.18)
+    } else {
+        color(0.0, 0.0, 0.0, 0.10)
+    };
+    let fg = if is_dark {
+        color(0.96, 0.97, 0.99, 0.98)
+    } else {
+        color(0.09, 0.10, 0.13, 0.95)
+    };
+    let fg_muted = if is_dark {
+        color(0.70, 0.72, 0.78, 0.85)
+    } else {
+        color(0.38, 0.40, 0.46, 0.85)
+    };
     let (ar, ag, ab) = st.accent_rgb;
     let accent = color(ar, ag, ab, 1.0);
 
@@ -777,49 +1059,191 @@ unsafe fn paint_popover(hwnd: HWND, st: &mut PopoverState) {
             fill_card(&st.rt, c1, card_bg, border_col);
 
             let wifi_sub = if st.status.wifi_connected {
-                if st.status.wifi_ssid.is_empty() { "Connected".to_string() } else { st.status.wifi_ssid.clone() }
+                if st.status.wifi_ssid.is_empty() {
+                    "Connected".to_string()
+                } else {
+                    st.status.wifi_ssid.clone()
+                }
             } else {
                 "Off".to_string()
             };
             let rows = [
-                (c1.top + 10.0, "Wi-Fi", wifi_sub.as_str(), st.status.wifi_connected, PopAction::OpenWifiPanel, "W"),
-                (c1.top + 56.0, "Bluetooth", "Settings", false, PopAction::OpenBluetoothSettings, "B"),
-                (c1.top + 102.0, "Display", "Brightness", true, PopAction::OpenDisplaySettings, "D"),
+                (
+                    c1.top + 10.0,
+                    "Wi-Fi",
+                    wifi_sub.as_str(),
+                    st.status.wifi_connected,
+                    PopAction::OpenWifiPanel,
+                    "W",
+                ),
+                (
+                    c1.top + 56.0,
+                    "Bluetooth",
+                    "Settings",
+                    false,
+                    PopAction::OpenBluetoothSettings,
+                    "B",
+                ),
+                (
+                    c1.top + 102.0,
+                    "Display",
+                    "Brightness",
+                    true,
+                    PopAction::OpenDisplaySettings,
+                    "D",
+                ),
             ];
             for (ry, title, sub, active, act, glyph) in rows {
-                let circle_col = if active { accent } else if is_dark { color(0.36, 0.37, 0.42, 1.0) } else { color(0.82, 0.84, 0.88, 1.0) };
-                let ic_fg = if active { color(1.0, 1.0, 1.0, 1.0) } else { fg };
+                let circle_col = if active {
+                    accent
+                } else if is_dark {
+                    color(0.36, 0.37, 0.42, 1.0)
+                } else {
+                    color(0.82, 0.84, 0.88, 1.0)
+                };
+                let ic_fg = if active {
+                    color(1.0, 1.0, 1.0, 1.0)
+                } else {
+                    fg
+                };
                 fill_circle(&st.rt, c1.left + 26.0, ry + 16.0, 14.0, circle_col);
                 match glyph {
                     "W" => draw_mini_wifi(&st.rt, c1.left + 26.0, ry + 16.5, ic_fg),
                     "B" => draw_mini_bt(&st.rt, c1.left + 26.0, ry + 16.0, ic_fg),
                     _ => draw_mini_sun(&st.rt, c1.left + 26.0, ry + 16.0, ic_fg),
                 }
-                draw_txt(&st.rt, title, r(c1.left + 48.0, ry + 2.0, c1.right - 8.0, ry + 18.0), &st.fmt_bold, fg);
-                draw_txt(&st.rt, sub, r(c1.left + 48.0, ry + 16.0, c1.right - 8.0, ry + 32.0), &st.fmt_small, fg_muted);
-                st.hits.push(HitBox { r: r(c1.left + 6.0, ry, c1.right - 6.0, ry + 38.0), action: act });
+                draw_txt(
+                    &st.rt,
+                    title,
+                    r(c1.left + 48.0, ry + 2.0, c1.right - 8.0, ry + 18.0),
+                    &st.fmt_bold,
+                    fg,
+                );
+                draw_txt(
+                    &st.rt,
+                    sub,
+                    r(c1.left + 48.0, ry + 16.0, c1.right - 8.0, ry + 32.0),
+                    &st.fmt_small,
+                    fg_muted,
+                );
+                st.hits.push(HitBox {
+                    r: r(c1.left + 6.0, ry, c1.right - 6.0, ry + 38.0),
+                    action: act,
+                });
             }
 
             // Top-right cards: Do Not Disturb + Mirror/Settings
             let dnd_r = r(x0 + 164.0, y0 + 12.0, x0 + 308.0, y0 + 78.0);
-            fill_card(&st.rt, dnd_r, if st.dnd_on { color(0.36, 0.34, 0.86, 0.90) } else { card_bg }, border_col);
-            let dnd_fg = if st.dnd_on { color(1.0, 1.0, 1.0, 1.0) } else { fg };
-            fill_circle(&st.rt, dnd_r.left + 26.0, dnd_r.top + 33.0, 14.0, if st.dnd_on { color(1.0, 1.0, 1.0, 0.28) } else { color(0.36, 0.34, 0.86, 0.20) });
-            draw_txt(&st.rt, "☾", r(dnd_r.left + 12.0, dnd_r.top + 19.0, dnd_r.left + 40.0, dnd_r.top + 47.0), &st.fmt_center, if st.dnd_on { dnd_fg } else { color(0.36, 0.34, 0.86, 1.0) });
-            draw_txt(&st.rt, "Do Not\nDisturb", r(dnd_r.left + 46.0, dnd_r.top + 12.0, dnd_r.right - 8.0, dnd_r.bottom - 12.0), &st.fmt_bold, dnd_fg);
-            st.hits.push(HitBox { r: dnd_r, action: PopAction::ToggleDnd });
+            fill_card(
+                &st.rt,
+                dnd_r,
+                if st.dnd_on {
+                    color(0.36, 0.34, 0.86, 0.90)
+                } else {
+                    card_bg
+                },
+                border_col,
+            );
+            let dnd_fg = if st.dnd_on {
+                color(1.0, 1.0, 1.0, 1.0)
+            } else {
+                fg
+            };
+            fill_circle(
+                &st.rt,
+                dnd_r.left + 26.0,
+                dnd_r.top + 33.0,
+                14.0,
+                if st.dnd_on {
+                    color(1.0, 1.0, 1.0, 0.28)
+                } else {
+                    color(0.36, 0.34, 0.86, 0.20)
+                },
+            );
+            draw_txt(
+                &st.rt,
+                "☾",
+                r(
+                    dnd_r.left + 12.0,
+                    dnd_r.top + 19.0,
+                    dnd_r.left + 40.0,
+                    dnd_r.top + 47.0,
+                ),
+                &st.fmt_center,
+                if st.dnd_on {
+                    dnd_fg
+                } else {
+                    color(0.36, 0.34, 0.86, 1.0)
+                },
+            );
+            draw_txt(
+                &st.rt,
+                "Do Not\nDisturb",
+                r(
+                    dnd_r.left + 46.0,
+                    dnd_r.top + 12.0,
+                    dnd_r.right - 8.0,
+                    dnd_r.bottom - 12.0,
+                ),
+                &st.fmt_bold,
+                dnd_fg,
+            );
+            st.hits.push(HitBox {
+                r: dnd_r,
+                action: PopAction::ToggleDnd,
+            });
 
             let mir_r = r(x0 + 164.0, y0 + 88.0, x0 + 232.0, y0 + 154.0);
             fill_card(&st.rt, mir_r, card_bg, border_col);
-            draw_txt(&st.rt, "▣", r(mir_r.left, mir_r.top + 10.0, mir_r.right, mir_r.top + 34.0), &st.fmt_center, fg);
-            draw_txt(&st.rt, "Mirror", r(mir_r.left, mir_r.top + 34.0, mir_r.right, mir_r.bottom - 6.0), &st.fmt_center, fg);
-            st.hits.push(HitBox { r: mir_r, action: PopAction::OpenScreenMirror });
+            draw_txt(
+                &st.rt,
+                "▣",
+                r(mir_r.left, mir_r.top + 10.0, mir_r.right, mir_r.top + 34.0),
+                &st.fmt_center,
+                fg,
+            );
+            draw_txt(
+                &st.rt,
+                "Mirror",
+                r(
+                    mir_r.left,
+                    mir_r.top + 34.0,
+                    mir_r.right,
+                    mir_r.bottom - 6.0,
+                ),
+                &st.fmt_center,
+                fg,
+            );
+            st.hits.push(HitBox {
+                r: mir_r,
+                action: PopAction::OpenScreenMirror,
+            });
 
             let thm_r = r(x0 + 240.0, y0 + 88.0, x0 + 308.0, y0 + 154.0);
             fill_card(&st.rt, thm_r, card_bg, border_col);
-            draw_txt(&st.rt, if is_dark { "☀" } else { "◐" }, r(thm_r.left, thm_r.top + 10.0, thm_r.right, thm_r.top + 34.0), &st.fmt_center, fg);
-            draw_txt(&st.rt, if is_dark { "Light" } else { "Dark" }, r(thm_r.left, thm_r.top + 34.0, thm_r.right, thm_r.bottom - 6.0), &st.fmt_center, fg);
-            st.hits.push(HitBox { r: thm_r, action: PopAction::ToggleTheme });
+            draw_txt(
+                &st.rt,
+                if is_dark { "☀" } else { "◐" },
+                r(thm_r.left, thm_r.top + 10.0, thm_r.right, thm_r.top + 34.0),
+                &st.fmt_center,
+                fg,
+            );
+            draw_txt(
+                &st.rt,
+                if is_dark { "Light" } else { "Dark" },
+                r(
+                    thm_r.left,
+                    thm_r.top + 34.0,
+                    thm_r.right,
+                    thm_r.bottom - 6.0,
+                ),
+                &st.fmt_center,
+                fg,
+            );
+            st.hits.push(HitBox {
+                r: thm_r,
+                action: PopAction::ToggleTheme,
+            });
 
             // Display Brightness slider card (REAL LIVE native \\.\LCD brightness!)
             let br_r = r(x0 + 12.0, y0 + 166.0, x0 + 308.0, y0 + 232.0);
@@ -830,18 +1254,76 @@ unsafe fn paint_popover(hwnd: HWND, st: &mut PopoverState) {
             } else {
                 "N/A".to_string()
             };
-            draw_txt(&st.rt, "Display", r(br_r.left + 14.0, br_r.top + 8.0, br_r.left + 120.0, br_r.top + 28.0), &st.fmt_bold, fg);
-            draw_txt(&st.rt, &br_txt, r(br_r.right - 84.0, br_r.top + 8.0, br_r.right - 14.0, br_r.top + 28.0), &st.fmt_right, fg_muted);
+            draw_txt(
+                &st.rt,
+                "Display",
+                r(
+                    br_r.left + 14.0,
+                    br_r.top + 8.0,
+                    br_r.left + 120.0,
+                    br_r.top + 28.0,
+                ),
+                &st.fmt_bold,
+                fg,
+            );
+            draw_txt(
+                &st.rt,
+                &br_txt,
+                r(
+                    br_r.right - 84.0,
+                    br_r.top + 8.0,
+                    br_r.right - 14.0,
+                    br_r.top + 28.0,
+                ),
+                &st.fmt_right,
+                fg_muted,
+            );
             draw_mini_sun(&st.rt, br_r.left + 26.0, br_r.top + 44.0, fg);
 
-            let btr = r(br_r.left + 44.0, br_r.top + 35.0, br_r.right - 16.0, br_r.top + 53.0);
+            let btr = r(
+                br_r.left + 44.0,
+                br_r.top + 35.0,
+                br_r.right - 16.0,
+                br_r.top + 53.0,
+            );
             let bfrac = br_pct as f32 / 100.0;
-            let track_bg = if is_dark { color(0.36, 0.37, 0.42, 0.85) } else { color(0.84, 0.85, 0.89, 1.0) };
-            fill_rr(&st.rt, D2D1_ROUNDED_RECT { rect: btr, radiusX: 9.0, radiusY: 9.0 }, track_bg);
+            let track_bg = if is_dark {
+                color(0.36, 0.37, 0.42, 0.85)
+            } else {
+                color(0.84, 0.85, 0.89, 1.0)
+            };
+            fill_rr(
+                &st.rt,
+                D2D1_ROUNDED_RECT {
+                    rect: btr,
+                    radiusX: 9.0,
+                    radiusY: 9.0,
+                },
+                track_bg,
+            );
             let bfill_w = (bfrac * (btr.right - btr.left)).max(18.0);
-            fill_rr(&st.rt, D2D1_ROUNDED_RECT { rect: r(btr.left, btr.top, (btr.left + bfill_w).min(btr.right), btr.bottom), radiusX: 9.0, radiusY: 9.0 }, accent);
+            fill_rr(
+                &st.rt,
+                D2D1_ROUNDED_RECT {
+                    rect: r(
+                        btr.left,
+                        btr.top,
+                        (btr.left + bfill_w).min(btr.right),
+                        btr.bottom,
+                    ),
+                    radiusX: 9.0,
+                    radiusY: 9.0,
+                },
+                accent,
+            );
             let bknob_x = (btr.left + bfill_w - 9.0).clamp(btr.left + 9.0, btr.right - 9.0);
-            fill_circle(&st.rt, bknob_x, (btr.top + btr.bottom) * 0.5, 8.5, color(1.0, 1.0, 1.0, 1.0));
+            fill_circle(
+                &st.rt,
+                bknob_x,
+                (btr.top + btr.bottom) * 0.5,
+                8.5,
+                color(1.0, 1.0, 1.0, 1.0),
+            );
             if st.status.brightness_percent.is_some() {
                 st.bright_track = Some(btr);
             }
@@ -850,45 +1332,171 @@ unsafe fn paint_popover(hwnd: HWND, st: &mut PopoverState) {
             let snd_r = r(x0 + 12.0, y0 + 244.0, x0 + 308.0, y0 + 310.0);
             fill_card(&st.rt, snd_r, card_bg, border_col);
             let vol_pct = st.status.volume_percent.unwrap_or(50);
-            let vol_txt = if st.status.volume_muted { "Muted".to_string() } else { format!("{}%", vol_pct) };
-            draw_txt(&st.rt, "Sound", r(snd_r.left + 14.0, snd_r.top + 8.0, snd_r.left + 120.0, snd_r.top + 28.0), &st.fmt_bold, fg);
-            draw_txt(&st.rt, &vol_txt, r(snd_r.right - 84.0, snd_r.top + 8.0, snd_r.right - 14.0, snd_r.top + 28.0), &st.fmt_right, fg_muted);
+            let vol_txt = if st.status.volume_muted {
+                "Muted".to_string()
+            } else {
+                format!("{}%", vol_pct)
+            };
+            draw_txt(
+                &st.rt,
+                "Sound",
+                r(
+                    snd_r.left + 14.0,
+                    snd_r.top + 8.0,
+                    snd_r.left + 120.0,
+                    snd_r.top + 28.0,
+                ),
+                &st.fmt_bold,
+                fg,
+            );
+            draw_txt(
+                &st.rt,
+                &vol_txt,
+                r(
+                    snd_r.right - 84.0,
+                    snd_r.top + 8.0,
+                    snd_r.right - 14.0,
+                    snd_r.top + 28.0,
+                ),
+                &st.fmt_right,
+                fg_muted,
+            );
 
-            let mute_r = r(snd_r.left + 12.0, snd_r.top + 32.0, snd_r.left + 40.0, snd_r.top + 56.0);
-            draw_txt(&st.rt, if st.status.volume_muted { "🔇" } else { "🔊" }, mute_r, &st.fmt_center, fg);
-            st.hits.push(HitBox { r: mute_r, action: PopAction::ToggleMute });
+            let mute_r = r(
+                snd_r.left + 12.0,
+                snd_r.top + 32.0,
+                snd_r.left + 40.0,
+                snd_r.top + 56.0,
+            );
+            draw_txt(
+                &st.rt,
+                if st.status.volume_muted {
+                    "🔇"
+                } else {
+                    "🔊"
+                },
+                mute_r,
+                &st.fmt_center,
+                fg,
+            );
+            st.hits.push(HitBox {
+                r: mute_r,
+                action: PopAction::ToggleMute,
+            });
 
-            let tr = r(snd_r.left + 44.0, snd_r.top + 35.0, snd_r.right - 16.0, snd_r.top + 53.0);
-            let frac = if st.status.volume_muted { 0.0 } else { vol_pct as f32 / 100.0 };
-            fill_rr(&st.rt, D2D1_ROUNDED_RECT { rect: tr, radiusX: 9.0, radiusY: 9.0 }, track_bg);
+            let tr = r(
+                snd_r.left + 44.0,
+                snd_r.top + 35.0,
+                snd_r.right - 16.0,
+                snd_r.top + 53.0,
+            );
+            let frac = if st.status.volume_muted {
+                0.0
+            } else {
+                vol_pct as f32 / 100.0
+            };
+            fill_rr(
+                &st.rt,
+                D2D1_ROUNDED_RECT {
+                    rect: tr,
+                    radiusX: 9.0,
+                    radiusY: 9.0,
+                },
+                track_bg,
+            );
             let fill_w = (frac * (tr.right - tr.left)).max(18.0);
-            fill_rr(&st.rt, D2D1_ROUNDED_RECT { rect: r(tr.left, tr.top, (tr.left + fill_w).min(tr.right), tr.bottom), radiusX: 9.0, radiusY: 9.0 }, accent);
+            fill_rr(
+                &st.rt,
+                D2D1_ROUNDED_RECT {
+                    rect: r(tr.left, tr.top, (tr.left + fill_w).min(tr.right), tr.bottom),
+                    radiusX: 9.0,
+                    radiusY: 9.0,
+                },
+                accent,
+            );
             let knob_x = (tr.left + fill_w - 9.0).clamp(tr.left + 9.0, tr.right - 9.0);
-            fill_circle(&st.rt, knob_x, (tr.top + tr.bottom) * 0.5, 8.5, color(1.0, 1.0, 1.0, 1.0));
+            fill_circle(
+                &st.rt,
+                knob_x,
+                (tr.top + tr.bottom) * 0.5,
+                8.5,
+                color(1.0, 1.0, 1.0, 1.0),
+            );
             st.vol_track = Some(tr);
 
             // Now Playing Media Control card (controls Spotify, Chrome YouTube, Edge, VLC!)
             let med_r = r(x0 + 12.0, y0 + 322.0, x0 + 308.0, y0 + 378.0);
             fill_card(&st.rt, med_r, card_bg, border_col);
-            draw_txt(&st.rt, "♫  Now Playing", r(med_r.left + 14.0, med_r.top + 8.0, med_r.left + 150.0, med_r.bottom - 8.0), &st.fmt_bold, fg);
-            let m_prev = r(med_r.right - 122.0, med_r.top + 10.0, med_r.right - 88.0, med_r.bottom - 10.0);
-            let m_play = r(med_r.right - 84.0, med_r.top + 10.0, med_r.right - 48.0, med_r.bottom - 10.0);
-            let m_next = r(med_r.right - 44.0, med_r.top + 10.0, med_r.right - 10.0, med_r.bottom - 10.0);
-            let mbtn_bg = if is_dark { color(0.32, 0.33, 0.38, 1.0) } else { color(0.91, 0.92, 0.95, 1.0) };
+            draw_txt(
+                &st.rt,
+                "♫  Now Playing",
+                r(
+                    med_r.left + 14.0,
+                    med_r.top + 8.0,
+                    med_r.left + 150.0,
+                    med_r.bottom - 8.0,
+                ),
+                &st.fmt_bold,
+                fg,
+            );
+            let m_prev = r(
+                med_r.right - 122.0,
+                med_r.top + 10.0,
+                med_r.right - 88.0,
+                med_r.bottom - 10.0,
+            );
+            let m_play = r(
+                med_r.right - 84.0,
+                med_r.top + 10.0,
+                med_r.right - 48.0,
+                med_r.bottom - 10.0,
+            );
+            let m_next = r(
+                med_r.right - 44.0,
+                med_r.top + 10.0,
+                med_r.right - 10.0,
+                med_r.bottom - 10.0,
+            );
+            let mbtn_bg = if is_dark {
+                color(0.32, 0.33, 0.38, 1.0)
+            } else {
+                color(0.91, 0.92, 0.95, 1.0)
+            };
             for mr in [m_prev, m_play, m_next] {
-                fill_rr(&st.rt, D2D1_ROUNDED_RECT { rect: mr, radiusX: 8.0, radiusY: 8.0 }, mbtn_bg);
+                fill_rr(
+                    &st.rt,
+                    D2D1_ROUNDED_RECT {
+                        rect: mr,
+                        radiusX: 8.0,
+                        radiusY: 8.0,
+                    },
+                    mbtn_bg,
+                );
             }
             draw_txt(&st.rt, "⏮", m_prev, &st.fmt_center, fg);
             draw_txt(&st.rt, "⏯", m_play, &st.fmt_center, fg);
             draw_txt(&st.rt, "⏭", m_next, &st.fmt_center, fg);
-            st.hits.push(HitBox { r: m_prev, action: PopAction::MediaPrev });
-            st.hits.push(HitBox { r: m_play, action: PopAction::MediaPlayPause });
-            st.hits.push(HitBox { r: m_next, action: PopAction::MediaNext });
+            st.hits.push(HitBox {
+                r: m_prev,
+                action: PopAction::MediaPrev,
+            });
+            st.hits.push(HitBox {
+                r: m_play,
+                action: PopAction::MediaPlayPause,
+            });
+            st.hits.push(HitBox {
+                r: m_next,
+                action: PopAction::MediaNext,
+            });
 
             // Power Tools row: Caffeine, Focus Timer, Quick Notes, Trim RAM
             let tools_r = r(x0 + 12.0, y0 + 388.0, x0 + 308.0, y0 + 440.0);
             fill_card(&st.rt, tools_r, card_bg, border_col);
-            let sub_bg = if is_dark { color(0.32, 0.33, 0.38, 1.0) } else { color(0.90, 0.91, 0.94, 1.0) };
+            let sub_bg = if is_dark {
+                color(0.32, 0.33, 0.38, 1.0)
+            } else {
+                color(0.90, 0.91, 0.94, 1.0)
+            };
             let tw = 67.0_f32;
             let tgap = 5.0_f32;
             let tx0 = tools_r.left + 7.0;
@@ -900,15 +1508,33 @@ unsafe fn paint_popover(hwnd: HWND, st: &mut PopoverState) {
             };
             let tbtns = [
                 ("Awake", st.keep_awake_on, PopAction::ToggleKeepAwake),
-                (focus_lbl.as_str(), st.focus_remaining_secs.is_some(), PopAction::ToggleFocusTimer),
+                (
+                    focus_lbl.as_str(),
+                    st.focus_remaining_secs.is_some(),
+                    PopAction::ToggleFocusTimer,
+                ),
                 ("Notes", false, PopAction::OpenScratchpad),
                 ("RAM", false, PopAction::TrimRam),
             ];
             for (bi, (lbl, on, act)) in tbtns.into_iter().enumerate() {
                 let bx = tx0 + bi as f32 * (tw + tgap);
                 let br = r(bx, ty0, bx + tw, ty1);
-                fill_rr(&st.rt, D2D1_ROUNDED_RECT { rect: br, radiusX: 8.0, radiusY: 8.0 }, if on { accent } else { sub_bg });
-                draw_txt(&st.rt, lbl, br, &st.fmt_center, if on { color(1.0, 1.0, 1.0, 1.0) } else { fg });
+                fill_rr(
+                    &st.rt,
+                    D2D1_ROUNDED_RECT {
+                        rect: br,
+                        radiusX: 8.0,
+                        radiusY: 8.0,
+                    },
+                    if on { accent } else { sub_bg },
+                );
+                draw_txt(
+                    &st.rt,
+                    lbl,
+                    br,
+                    &st.fmt_center,
+                    if on { color(1.0, 1.0, 1.0, 1.0) } else { fg },
+                );
                 st.hits.push(HitBox { r: br, action: act });
             }
 
@@ -928,82 +1554,274 @@ unsafe fn paint_popover(hwnd: HWND, st: &mut PopoverState) {
             // Bottom quick action card (MacDock Settings / Restore Taskbar)
             let act_r = r(x0 + 12.0, y0 + 494.0, x0 + 308.0, y0 + 550.0);
             fill_card(&st.rt, act_r, card_bg, border_col);
-            let b1 = r(act_r.left + 10.0, act_r.top + 11.0, act_r.left + 144.0, act_r.bottom - 11.0);
-            let b2 = r(act_r.left + 152.0, act_r.top + 11.0, act_r.right - 10.0, act_r.bottom - 11.0);
-            fill_rr(&st.rt, D2D1_ROUNDED_RECT { rect: b1, radiusX: 10.0, radiusY: 10.0 }, sub_bg);
-            fill_rr(&st.rt, D2D1_ROUNDED_RECT { rect: b2, radiusX: 10.0, radiusY: 10.0 }, sub_bg);
+            let b1 = r(
+                act_r.left + 10.0,
+                act_r.top + 11.0,
+                act_r.left + 144.0,
+                act_r.bottom - 11.0,
+            );
+            let b2 = r(
+                act_r.left + 152.0,
+                act_r.top + 11.0,
+                act_r.right - 10.0,
+                act_r.bottom - 11.0,
+            );
+            fill_rr(
+                &st.rt,
+                D2D1_ROUNDED_RECT {
+                    rect: b1,
+                    radiusX: 10.0,
+                    radiusY: 10.0,
+                },
+                sub_bg,
+            );
+            fill_rr(
+                &st.rt,
+                D2D1_ROUNDED_RECT {
+                    rect: b2,
+                    radiusX: 10.0,
+                    radiusY: 10.0,
+                },
+                sub_bg,
+            );
             draw_txt(&st.rt, "MacDock Settings", b1, &st.fmt_center, fg);
             draw_txt(&st.rt, "Restore Taskbar", b2, &st.fmt_center, fg);
-            st.hits.push(HitBox { r: b1, action: PopAction::OpenMacDockSettings });
-            st.hits.push(HitBox { r: b2, action: PopAction::RestoreTaskbar });
+            st.hits.push(HitBox {
+                r: b1,
+                action: PopAction::OpenMacDockSettings,
+            });
+            st.hits.push(HitBox {
+                r: b2,
+                action: PopAction::RestoreTaskbar,
+            });
         }
 
         PopoverKind::Wifi => {
-            draw_txt(&st.rt, "Wi-Fi", r(x0 + 18.0, y0 + 12.0, x0 + 180.0, y0 + 38.0), &st.fmt_title, fg);
-            let state_lbl = if st.status.wifi_connected { "Connected" } else { "Disconnected" };
-            draw_txt(&st.rt, state_lbl, r(x0 + 170.0, y0 + 12.0, x0 + pw - 18.0, y0 + 38.0), &st.fmt_right, if st.status.wifi_connected { accent } else { fg_muted });
+            draw_txt(
+                &st.rt,
+                "Wi-Fi",
+                r(x0 + 18.0, y0 + 12.0, x0 + 180.0, y0 + 38.0),
+                &st.fmt_title,
+                fg,
+            );
+            let state_lbl = if st.status.wifi_connected {
+                "Connected"
+            } else {
+                "Disconnected"
+            };
+            draw_txt(
+                &st.rt,
+                state_lbl,
+                r(x0 + 170.0, y0 + 12.0, x0 + pw - 18.0, y0 + 38.0),
+                &st.fmt_right,
+                if st.status.wifi_connected {
+                    accent
+                } else {
+                    fg_muted
+                },
+            );
             draw_sep(&st.rt, x0 + 14.0, x0 + pw - 14.0, y0 + 44.0, border_col);
 
-            draw_txt(&st.rt, "KNOWN & NEARBY NETWORKS", r(x0 + 18.0, y0 + 52.0, x0 + pw - 18.0, y0 + 70.0), &st.fmt_small, fg_muted);
+            draw_txt(
+                &st.rt,
+                "KNOWN & NEARBY NETWORKS",
+                r(x0 + 18.0, y0 + 52.0, x0 + pw - 18.0, y0 + 70.0),
+                &st.fmt_small,
+                fg_muted,
+            );
             let mut ry = y0 + 74.0;
             if st.wifi_nets.is_empty() {
-                draw_txt(&st.rt, "No Wi-Fi networks found", r(x0 + 18.0, ry, x0 + pw - 18.0, ry + 34.0), &st.fmt_body, fg_muted);
+                draw_txt(
+                    &st.rt,
+                    "No Wi-Fi networks found",
+                    r(x0 + 18.0, ry, x0 + pw - 18.0, ry + 34.0),
+                    &st.fmt_body,
+                    fg_muted,
+                );
                 ry += 34.0;
             } else {
                 for net in st.wifi_nets.clone().iter().take(7) {
                     let row_r = r(x0 + 10.0, ry, x0 + pw - 10.0, ry + 32.0);
                     if net.connected {
-                        fill_rr(&st.rt, D2D1_ROUNDED_RECT { rect: row_r, radiusX: 8.0, radiusY: 8.0 }, if is_dark { color(0.24, 0.28, 0.36, 0.9) } else { color(0.84, 0.91, 1.0, 0.9) });
+                        fill_rr(
+                            &st.rt,
+                            D2D1_ROUNDED_RECT {
+                                rect: row_r,
+                                radiusX: 8.0,
+                                radiusY: 8.0,
+                            },
+                            if is_dark {
+                                color(0.24, 0.28, 0.36, 0.9)
+                            } else {
+                                color(0.84, 0.91, 1.0, 0.9)
+                            },
+                        );
                     }
-                    let dot_c = if net.connected { accent } else if is_dark { color(0.38, 0.40, 0.46, 1.0) } else { color(0.82, 0.84, 0.88, 1.0) };
+                    let dot_c = if net.connected {
+                        accent
+                    } else if is_dark {
+                        color(0.38, 0.40, 0.46, 1.0)
+                    } else {
+                        color(0.82, 0.84, 0.88, 1.0)
+                    };
                     fill_circle(&st.rt, row_r.left + 20.0, ry + 16.0, 11.0, dot_c);
-                    draw_mini_wifi(&st.rt, row_r.left + 20.0, ry + 16.5, if net.connected { color(1.0, 1.0, 1.0, 1.0) } else { fg });
+                    draw_mini_wifi(
+                        &st.rt,
+                        row_r.left + 20.0,
+                        ry + 16.5,
+                        if net.connected {
+                            color(1.0, 1.0, 1.0, 1.0)
+                        } else {
+                            fg
+                        },
+                    );
                     let name_short: String = net.ssid.chars().take(24).collect();
-                    draw_txt(&st.rt, &name_short, r(row_r.left + 38.0, ry, row_r.right - 56.0, ry + 32.0), if net.connected { &st.fmt_bold } else { &st.fmt_body }, fg);
-                    draw_txt(&st.rt, &format!("{}%", net.signal), r(row_r.right - 52.0, ry, row_r.right - 10.0, ry + 32.0), &st.fmt_right, fg_muted);
-                    st.hits.push(HitBox { r: row_r, action: PopAction::OpenNetworkSettings });
+                    draw_txt(
+                        &st.rt,
+                        &name_short,
+                        r(row_r.left + 38.0, ry, row_r.right - 56.0, ry + 32.0),
+                        if net.connected {
+                            &st.fmt_bold
+                        } else {
+                            &st.fmt_body
+                        },
+                        fg,
+                    );
+                    draw_txt(
+                        &st.rt,
+                        &format!("{}%", net.signal),
+                        r(row_r.right - 52.0, ry, row_r.right - 10.0, ry + 32.0),
+                        &st.fmt_right,
+                        fg_muted,
+                    );
+                    st.hits.push(HitBox {
+                        r: row_r,
+                        action: PopAction::OpenNetworkSettings,
+                    });
                     ry += 34.0;
                 }
             }
             draw_sep(&st.rt, x0 + 14.0, x0 + pw - 14.0, ry + 6.0, border_col);
             let foot_r = r(x0 + 12.0, ry + 10.0, x0 + pw - 12.0, ry + 38.0);
             draw_txt(&st.rt, "Wi-Fi Settings...", foot_r, &st.fmt_bold, accent);
-            st.hits.push(HitBox { r: foot_r, action: PopAction::OpenNetworkSettings });
+            st.hits.push(HitBox {
+                r: foot_r,
+                action: PopAction::OpenNetworkSettings,
+            });
         }
 
         PopoverKind::Battery => {
             let pct = st.status.battery_percent.unwrap_or(100);
             let chg = st.status.battery_charging;
-            draw_txt(&st.rt, "Battery", r(x0 + 18.0, y0 + 12.0, x0 + 150.0, y0 + 36.0), &st.fmt_title, fg);
-            draw_txt(&st.rt, if chg { "Charging" } else { "On Battery" }, r(x0 + 130.0, y0 + 12.0, x0 + pw - 18.0, y0 + 36.0), &st.fmt_right, if chg { color(0.18, 0.76, 0.40, 1.0) } else { fg_muted });
-            draw_txt(&st.rt, &format!("{}%", pct), r(x0 + 18.0, y0 + 40.0, x0 + pw - 18.0, y0 + 78.0), &st.fmt_big, fg);
+            draw_txt(
+                &st.rt,
+                "Battery",
+                r(x0 + 18.0, y0 + 12.0, x0 + 150.0, y0 + 36.0),
+                &st.fmt_title,
+                fg,
+            );
+            draw_txt(
+                &st.rt,
+                if chg { "Charging" } else { "On Battery" },
+                r(x0 + 130.0, y0 + 12.0, x0 + pw - 18.0, y0 + 36.0),
+                &st.fmt_right,
+                if chg {
+                    color(0.18, 0.76, 0.40, 1.0)
+                } else {
+                    fg_muted
+                },
+            );
+            draw_txt(
+                &st.rt,
+                &format!("{}%", pct),
+                r(x0 + 18.0, y0 + 40.0, x0 + pw - 18.0, y0 + 78.0),
+                &st.fmt_big,
+                fg,
+            );
             let bar_r = r(x0 + 18.0, y0 + 84.0, x0 + pw - 18.0, y0 + 96.0);
-            fill_rr(&st.rt, D2D1_ROUNDED_RECT { rect: bar_r, radiusX: 6.0, radiusY: 6.0 }, if is_dark { color(0.30, 0.31, 0.36, 1.0) } else { color(0.84, 0.85, 0.88, 1.0) });
+            fill_rr(
+                &st.rt,
+                D2D1_ROUNDED_RECT {
+                    rect: bar_r,
+                    radiusX: 6.0,
+                    radiusY: 6.0,
+                },
+                if is_dark {
+                    color(0.30, 0.31, 0.36, 1.0)
+                } else {
+                    color(0.84, 0.85, 0.88, 1.0)
+                },
+            );
             let fw = ((bar_r.right - bar_r.left) * (pct as f32 / 100.0)).max(10.0);
-            let fc = if chg { color(0.18, 0.78, 0.42, 1.0) } else if pct <= 20 { color(0.95, 0.28, 0.26, 1.0) } else { accent };
-            fill_rr(&st.rt, D2D1_ROUNDED_RECT { rect: r(bar_r.left, bar_r.top, bar_r.left + fw, bar_r.bottom), radiusX: 6.0, radiusY: 6.0 }, fc);
-            draw_txt(&st.rt, if chg { "Power Source: Power Adapter" } else { "Power Source: Battery" }, r(x0 + 18.0, y0 + 104.0, x0 + pw - 18.0, y0 + 124.0), &st.fmt_small, fg_muted);
+            let fc = if chg {
+                color(0.18, 0.78, 0.42, 1.0)
+            } else if pct <= 20 {
+                color(0.95, 0.28, 0.26, 1.0)
+            } else {
+                accent
+            };
+            fill_rr(
+                &st.rt,
+                D2D1_ROUNDED_RECT {
+                    rect: r(bar_r.left, bar_r.top, bar_r.left + fw, bar_r.bottom),
+                    radiusX: 6.0,
+                    radiusY: 6.0,
+                },
+                fc,
+            );
+            draw_txt(
+                &st.rt,
+                if chg {
+                    "Power Source: Power Adapter"
+                } else {
+                    "Power Source: Battery"
+                },
+                r(x0 + 18.0, y0 + 104.0, x0 + pw - 18.0, y0 + 124.0),
+                &st.fmt_small,
+                fg_muted,
+            );
             draw_sep(&st.rt, x0 + 14.0, x0 + pw - 14.0, y0 + 128.0, border_col);
             let foot_r = r(x0 + 16.0, y0 + 132.0, x0 + pw - 16.0, y0 + 158.0);
             draw_txt(&st.rt, "Battery Settings...", foot_r, &st.fmt_bold, accent);
-            st.hits.push(HitBox { r: foot_r, action: PopAction::OpenBatterySettings });
+            st.hits.push(HitBox {
+                r: foot_r,
+                action: PopAction::OpenBatterySettings,
+            });
         }
 
         PopoverKind::Calendar => {
             let mname = month_name(st.cal_month);
-            draw_txt(&st.rt, &format!("{} {}", mname, st.cal_year), r(x0 + 18.0, y0 + 14.0, x0 + pw - 74.0, y0 + 40.0), &st.fmt_title, fg);
+            draw_txt(
+                &st.rt,
+                &format!("{} {}", mname, st.cal_year),
+                r(x0 + 18.0, y0 + 14.0, x0 + pw - 74.0, y0 + 40.0),
+                &st.fmt_title,
+                fg,
+            );
             let prev_r = r(x0 + pw - 68.0, y0 + 14.0, x0 + pw - 42.0, y0 + 40.0);
             let next_r = r(x0 + pw - 38.0, y0 + 14.0, x0 + pw - 12.0, y0 + 40.0);
             draw_txt(&st.rt, "‹", prev_r, &st.fmt_center, fg);
             draw_txt(&st.rt, "›", next_r, &st.fmt_center, fg);
-            st.hits.push(HitBox { r: prev_r, action: PopAction::CalPrevMonth });
-            st.hits.push(HitBox { r: next_r, action: PopAction::CalNextMonth });
+            st.hits.push(HitBox {
+                r: prev_r,
+                action: PopAction::CalPrevMonth,
+            });
+            st.hits.push(HitBox {
+                r: next_r,
+                action: PopAction::CalNextMonth,
+            });
 
             let days_hdr = ["S", "M", "T", "W", "T", "F", "S"];
             let cw = (pw - 24.0) / 7.0;
             for (i, d) in days_hdr.iter().enumerate() {
                 let lx = x0 + 12.0 + i as f32 * cw;
-                draw_txt(&st.rt, d, r(lx, y0 + 46.0, lx + cw, y0 + 66.0), &st.fmt_small, fg_muted);
+                draw_txt(
+                    &st.rt,
+                    d,
+                    r(lx, y0 + 46.0, lx + cw, y0 + 66.0),
+                    &st.fmt_small,
+                    fg_muted,
+                );
             }
 
             let first_dow = day_of_week(st.cal_year, st.cal_month, 1);
@@ -1014,7 +1832,8 @@ unsafe fn paint_popover(hwnd: HWND, st: &mut PopoverState) {
                 let row_i = slot / 7;
                 let cx = x0 + 12.0 + col_i as f32 * cw + cw * 0.5;
                 let cy = y0 + 82.0 + row_i as f32 * 30.0;
-                let is_today = st.cal_year == st.today.0 && st.cal_month == st.today.1 && d == st.today.2;
+                let is_today =
+                    st.cal_year == st.today.0 && st.cal_month == st.today.1 && d == st.today.2;
                 if is_today {
                     fill_circle(&st.rt, cx, cy, 12.5, color(0.95, 0.28, 0.24, 1.0));
                 }
@@ -1023,18 +1842,58 @@ unsafe fn paint_popover(hwnd: HWND, st: &mut PopoverState) {
                     &d.to_string(),
                     r(cx - 14.0, cy - 12.0, cx + 14.0, cy + 12.0),
                     &st.fmt_center,
-                    if is_today { color(1.0, 1.0, 1.0, 1.0) } else { fg },
+                    if is_today {
+                        color(1.0, 1.0, 1.0, 1.0)
+                    } else {
+                        fg
+                    },
                 );
             }
-            draw_sep(&st.rt, x0 + 14.0, x0 + pw - 14.0, y0 + ph - 38.0, border_col);
-            draw_txt(&st.rt, &st.status.macos_clock_text, r(x0 + 18.0, y0 + ph - 34.0, x0 + pw - 18.0, y0 + ph - 8.0), &st.fmt_center, fg_muted);
+            draw_sep(
+                &st.rt,
+                x0 + 14.0,
+                x0 + pw - 14.0,
+                y0 + ph - 38.0,
+                border_col,
+            );
+            draw_txt(
+                &st.rt,
+                &st.status.macos_clock_text,
+                r(x0 + 18.0, y0 + ph - 34.0, x0 + pw - 18.0, y0 + ph - 8.0),
+                &st.fmt_center,
+                fg_muted,
+            );
         }
 
         PopoverKind::Spotlight => {
             // Crisp vector magnifying glass (replaces glitchy emoji glyph).
             if let Ok(sb) = st.rt.CreateSolidColorBrush(&fg_muted, None) {
-                st.rt.DrawEllipse(&D2D1_ELLIPSE { point: D2D_POINT_2F { x: x0 + 28.0, y: y0 + 27.0 }, radiusX: 7.5, radiusY: 7.5 }, &sb, 1.9, None);
-                st.rt.DrawLine(D2D_POINT_2F { x: x0 + 33.5, y: y0 + 32.5 }, D2D_POINT_2F { x: x0 + 39.5, y: y0 + 38.5 }, &sb, 2.0, None);
+                st.rt.DrawEllipse(
+                    &D2D1_ELLIPSE {
+                        point: D2D_POINT_2F {
+                            x: x0 + 28.0,
+                            y: y0 + 27.0,
+                        },
+                        radiusX: 7.5,
+                        radiusY: 7.5,
+                    },
+                    &sb,
+                    1.9,
+                    None,
+                );
+                st.rt.DrawLine(
+                    D2D_POINT_2F {
+                        x: x0 + 33.5,
+                        y: y0 + 32.5,
+                    },
+                    D2D_POINT_2F {
+                        x: x0 + 39.5,
+                        y: y0 + 38.5,
+                    },
+                    &sb,
+                    2.0,
+                    None,
+                );
             }
             let display_text = if st.query.is_empty() {
                 "Spotlight — Apps, windows, math (25*4), files, or web...".to_string()
@@ -1057,12 +1916,36 @@ unsafe fn paint_popover(hwnd: HWND, st: &mut PopoverState) {
                     let row_r = r(x0 + 10.0, ry, x0 + pw - 10.0, ry + 42.0);
                     let sel = idx == st.selected_idx;
                     if sel {
-                        fill_rr(&st.rt, D2D1_ROUNDED_RECT { rect: row_r, radiusX: 10.0, radiusY: 10.0 }, accent);
+                        fill_rr(
+                            &st.rt,
+                            D2D1_ROUNDED_RECT {
+                                rect: row_r,
+                                radiusX: 10.0,
+                                radiusY: 10.0,
+                            },
+                            accent,
+                        );
                     }
                     let tc = if sel { color(1.0, 1.0, 1.0, 1.0) } else { fg };
-                    let sc = if sel { color(1.0, 1.0, 1.0, 0.85) } else { fg_muted };
-                    draw_txt(&st.rt, &item.name, r(row_r.left + 14.0, ry + 4.0, row_r.right - 14.0, ry + 22.0), &st.fmt_bold, tc);
-                    draw_txt(&st.rt, &item.subtitle, r(row_r.left + 14.0, ry + 20.0, row_r.right - 14.0, ry + 38.0), &st.fmt_small, sc);
+                    let sc = if sel {
+                        color(1.0, 1.0, 1.0, 0.85)
+                    } else {
+                        fg_muted
+                    };
+                    draw_txt(
+                        &st.rt,
+                        &item.name,
+                        r(row_r.left + 14.0, ry + 4.0, row_r.right - 14.0, ry + 22.0),
+                        &st.fmt_bold,
+                        tc,
+                    );
+                    draw_txt(
+                        &st.rt,
+                        &item.subtitle,
+                        r(row_r.left + 14.0, ry + 20.0, row_r.right - 14.0, ry + 38.0),
+                        &st.fmt_small,
+                        sc,
+                    );
                     st.hits.push(HitBox {
                         r: row_r,
                         action: PopAction::LaunchTarget(item.target.clone(), item.args.clone()),
@@ -1075,16 +1958,32 @@ unsafe fn paint_popover(hwnd: HWND, st: &mut PopoverState) {
 
     let _ = st.rt.EndDraw(None, None);
 
-    let dst_pt = POINT { x: st.win_x, y: st.win_y };
+    let dst_pt = POINT {
+        x: st.win_x,
+        y: st.win_y,
+    };
     let src_pt = POINT { x: 0, y: 0 };
-    let sz = SIZE { cx: phys_w, cy: phys_h };
+    let sz = SIZE {
+        cx: phys_w,
+        cy: phys_h,
+    };
     let blend = BLENDFUNCTION {
         BlendOp: AC_SRC_OVER as u8,
         BlendFlags: 0,
         SourceConstantAlpha: 255,
         AlphaFormat: AC_SRC_ALPHA as u8,
     };
-    let _ = UpdateLayeredWindow(hwnd, None, Some(&dst_pt), Some(&sz), st.mem_dc, Some(&src_pt), COLORREF(0), Some(&blend), ULW_ALPHA);
+    let _ = UpdateLayeredWindow(
+        hwnd,
+        None,
+        Some(&dst_pt),
+        Some(&sz),
+        st.mem_dc,
+        Some(&src_pt),
+        COLORREF(0),
+        Some(&blend),
+        ULW_ALPHA,
+    );
 }
 
 unsafe extern "system" fn popover_wndproc(
@@ -1114,7 +2013,11 @@ unsafe extern "system" fn popover_wndproc(
             let x = (lparam.0 as i16) as f32 / st.scale.max(1.0);
             let y = ((lparam.0 >> 16) as i16) as f32 / st.scale.max(1.0);
             if let Some(tr) = st.bright_track {
-                if x >= tr.left - 6.0 && x <= tr.right + 6.0 && y >= tr.top - 8.0 && y <= tr.bottom + 8.0 {
+                if x >= tr.left - 6.0
+                    && x <= tr.right + 6.0
+                    && y >= tr.top - 8.0
+                    && y <= tr.bottom + 8.0
+                {
                     st.dragging_bright = true;
                     SetCapture(hwnd);
                     apply_brightness_from_x(st, tr, x);
@@ -1123,7 +2026,11 @@ unsafe extern "system" fn popover_wndproc(
                 }
             }
             if let Some(tr) = st.vol_track {
-                if x >= tr.left - 6.0 && x <= tr.right + 6.0 && y >= tr.top - 8.0 && y <= tr.bottom + 8.0 {
+                if x >= tr.left - 6.0
+                    && x <= tr.right + 6.0
+                    && y >= tr.top - 8.0
+                    && y <= tr.bottom + 8.0
+                {
                     st.dragging_vol = true;
                     SetCapture(hwnd);
                     apply_volume_from_x(st, tr, x);
@@ -1131,7 +2038,12 @@ unsafe extern "system" fn popover_wndproc(
                     return LRESULT(0);
                 }
             }
-            if let Some(hit) = st.hits.iter().find(|h| x >= h.r.left && x <= h.r.right && y >= h.r.top && y <= h.r.bottom).cloned() {
+            if let Some(hit) = st
+                .hits
+                .iter()
+                .find(|h| x >= h.r.left && x <= h.r.right && y >= h.r.top && y <= h.r.bottom)
+                .cloned()
+            {
                 run_action(hwnd, st, hit.action);
             }
             LRESULT(0)
@@ -1171,7 +2083,11 @@ unsafe extern "system" fn popover_wndproc(
                     // Up arrow (wraps cleanly)
                     let len = filtered_spotlight(st).len();
                     if len > 0 {
-                        st.selected_idx = if st.selected_idx == 0 { len - 1 } else { st.selected_idx - 1 };
+                        st.selected_idx = if st.selected_idx == 0 {
+                            len - 1
+                        } else {
+                            st.selected_idx - 1
+                        };
                         paint_popover(hwnd, st);
                     }
                 }
@@ -1266,7 +2182,12 @@ unsafe fn run_action(hwnd: HWND, st: &mut PopoverState, action: PopAction) {
         }
         PopAction::ToggleDnd => {
             st.dnd_on = !st.dnd_on;
-            let _ = PostMessageW(st.dock_hwnd, WM_MACDOCK_POPOVER_CMD, WPARAM(POP_CMD_SYNC_DND), LPARAM(if st.dnd_on { 1 } else { 0 }));
+            let _ = PostMessageW(
+                st.dock_hwnd,
+                WM_MACDOCK_POPOVER_CMD,
+                WPARAM(POP_CMD_SYNC_DND),
+                LPARAM(if st.dnd_on { 1 } else { 0 }),
+            );
             paint_popover(hwnd, st);
         }
         PopAction::MediaPrev => system_status::media_prev(),
@@ -1280,26 +2201,51 @@ unsafe fn run_action(hwnd: HWND, st: &mut PopoverState, action: PopAction) {
         PopAction::OpenMacDockSettings => {
             st.visible = false;
             let _ = ShowWindow(hwnd, SW_HIDE);
-            let _ = PostMessageW(st.dock_hwnd, WM_MACDOCK_POPOVER_CMD, WPARAM(POP_CMD_OPEN_SETTINGS), LPARAM(0));
+            let _ = PostMessageW(
+                st.dock_hwnd,
+                WM_MACDOCK_POPOVER_CMD,
+                WPARAM(POP_CMD_OPEN_SETTINGS),
+                LPARAM(0),
+            );
         }
         PopAction::ToggleTheme => {
             st.is_dark = !st.is_dark;
-            let _ = PostMessageW(st.dock_hwnd, WM_MACDOCK_POPOVER_CMD, WPARAM(POP_CMD_TOGGLE_THEME), LPARAM(0));
+            let _ = PostMessageW(
+                st.dock_hwnd,
+                WM_MACDOCK_POPOVER_CMD,
+                WPARAM(POP_CMD_TOGGLE_THEME),
+                LPARAM(0),
+            );
             paint_popover(hwnd, st);
         }
         PopAction::RestoreTaskbar => {
             st.visible = false;
             let _ = ShowWindow(hwnd, SW_HIDE);
             release_pop_dib(st);
-            let _ = PostMessageW(st.dock_hwnd, WM_MACDOCK_POPOVER_CMD, WPARAM(POP_CMD_RESTORE_TASKBAR), LPARAM(0));
+            let _ = PostMessageW(
+                st.dock_hwnd,
+                WM_MACDOCK_POPOVER_CMD,
+                WPARAM(POP_CMD_RESTORE_TASKBAR),
+                LPARAM(0),
+            );
         }
         PopAction::ToggleKeepAwake => {
             st.keep_awake_on = !st.keep_awake_on;
-            let _ = PostMessageW(st.dock_hwnd, WM_MACDOCK_POPOVER_CMD, WPARAM(POP_CMD_TOGGLE_AWAKE), LPARAM(0));
+            let _ = PostMessageW(
+                st.dock_hwnd,
+                WM_MACDOCK_POPOVER_CMD,
+                WPARAM(POP_CMD_TOGGLE_AWAKE),
+                LPARAM(0),
+            );
             paint_popover(hwnd, st);
         }
         PopAction::ToggleFocusTimer => {
-            let _ = PostMessageW(st.dock_hwnd, WM_MACDOCK_POPOVER_CMD, WPARAM(POP_CMD_TOGGLE_FOCUS), LPARAM(0));
+            let _ = PostMessageW(
+                st.dock_hwnd,
+                WM_MACDOCK_POPOVER_CMD,
+                WPARAM(POP_CMD_TOGGLE_FOCUS),
+                LPARAM(0),
+            );
             st.visible = false;
             let _ = ShowWindow(hwnd, SW_HIDE);
             release_pop_dib(st);
@@ -1308,13 +2254,23 @@ unsafe fn run_action(hwnd: HWND, st: &mut PopoverState, action: PopAction) {
             st.visible = false;
             let _ = ShowWindow(hwnd, SW_HIDE);
             release_pop_dib(st);
-            let _ = PostMessageW(st.dock_hwnd, WM_MACDOCK_POPOVER_CMD, WPARAM(POP_CMD_OPEN_SCRATCHPAD), LPARAM(0));
+            let _ = PostMessageW(
+                st.dock_hwnd,
+                WM_MACDOCK_POPOVER_CMD,
+                WPARAM(POP_CMD_OPEN_SCRATCHPAD),
+                LPARAM(0),
+            );
         }
         PopAction::TrimRam => {
             st.visible = false;
             let _ = ShowWindow(hwnd, SW_HIDE);
             release_pop_dib(st);
-            let _ = PostMessageW(st.dock_hwnd, WM_MACDOCK_POPOVER_CMD, WPARAM(POP_CMD_TRIM_RAM), LPARAM(0));
+            let _ = PostMessageW(
+                st.dock_hwnd,
+                WM_MACDOCK_POPOVER_CMD,
+                WPARAM(POP_CMD_TRIM_RAM),
+                LPARAM(0),
+            );
         }
         PopAction::CalPrevMonth => {
             if st.cal_month == 1 {
@@ -1338,23 +2294,68 @@ unsafe fn run_action(hwnd: HWND, st: &mut PopoverState, action: PopAction) {
             st.visible = false;
             let _ = ShowWindow(hwnd, SW_HIDE);
             if tgt == "macdock:settings" {
-                let _ = PostMessageW(st.dock_hwnd, WM_MACDOCK_POPOVER_CMD, WPARAM(POP_CMD_OPEN_SETTINGS), LPARAM(0));
+                let _ = PostMessageW(
+                    st.dock_hwnd,
+                    WM_MACDOCK_POPOVER_CMD,
+                    WPARAM(POP_CMD_OPEN_SETTINGS),
+                    LPARAM(0),
+                );
             } else if tgt == "macdock:restore" {
-                let _ = PostMessageW(st.dock_hwnd, WM_MACDOCK_POPOVER_CMD, WPARAM(POP_CMD_RESTORE_TASKBAR), LPARAM(0));
+                let _ = PostMessageW(
+                    st.dock_hwnd,
+                    WM_MACDOCK_POPOVER_CMD,
+                    WPARAM(POP_CMD_RESTORE_TASKBAR),
+                    LPARAM(0),
+                );
             } else if tgt == "macdock:theme" {
-                let _ = PostMessageW(st.dock_hwnd, WM_MACDOCK_POPOVER_CMD, WPARAM(POP_CMD_TOGGLE_THEME), LPARAM(0));
+                let _ = PostMessageW(
+                    st.dock_hwnd,
+                    WM_MACDOCK_POPOVER_CMD,
+                    WPARAM(POP_CMD_TOGGLE_THEME),
+                    LPARAM(0),
+                );
             } else if tgt == "macdock:expose" {
-                let _ = PostMessageW(st.dock_hwnd, WM_MACDOCK_POPOVER_CMD, WPARAM(POP_CMD_OPEN_EXPOSE), LPARAM(0));
+                let _ = PostMessageW(
+                    st.dock_hwnd,
+                    WM_MACDOCK_POPOVER_CMD,
+                    WPARAM(POP_CMD_OPEN_EXPOSE),
+                    LPARAM(0),
+                );
             } else if tgt == "macdock:notifs" {
-                let _ = PostMessageW(st.dock_hwnd, WM_MACDOCK_POPOVER_CMD, WPARAM(POP_CMD_OPEN_NOTIFS), LPARAM(0));
+                let _ = PostMessageW(
+                    st.dock_hwnd,
+                    WM_MACDOCK_POPOVER_CMD,
+                    WPARAM(POP_CMD_OPEN_NOTIFS),
+                    LPARAM(0),
+                );
             } else if tgt == "macdock:scratchpad" {
-                let _ = PostMessageW(st.dock_hwnd, WM_MACDOCK_POPOVER_CMD, WPARAM(POP_CMD_OPEN_SCRATCHPAD), LPARAM(0));
+                let _ = PostMessageW(
+                    st.dock_hwnd,
+                    WM_MACDOCK_POPOVER_CMD,
+                    WPARAM(POP_CMD_OPEN_SCRATCHPAD),
+                    LPARAM(0),
+                );
             } else if tgt == "macdock:awake" {
-                let _ = PostMessageW(st.dock_hwnd, WM_MACDOCK_POPOVER_CMD, WPARAM(POP_CMD_TOGGLE_AWAKE), LPARAM(0));
+                let _ = PostMessageW(
+                    st.dock_hwnd,
+                    WM_MACDOCK_POPOVER_CMD,
+                    WPARAM(POP_CMD_TOGGLE_AWAKE),
+                    LPARAM(0),
+                );
             } else if tgt == "macdock:focus" {
-                let _ = PostMessageW(st.dock_hwnd, WM_MACDOCK_POPOVER_CMD, WPARAM(POP_CMD_TOGGLE_FOCUS), LPARAM(0));
+                let _ = PostMessageW(
+                    st.dock_hwnd,
+                    WM_MACDOCK_POPOVER_CMD,
+                    WPARAM(POP_CMD_TOGGLE_FOCUS),
+                    LPARAM(0),
+                );
             } else if tgt == "macdock:trimram" {
-                let _ = PostMessageW(st.dock_hwnd, WM_MACDOCK_POPOVER_CMD, WPARAM(POP_CMD_TRIM_RAM), LPARAM(0));
+                let _ = PostMessageW(
+                    st.dock_hwnd,
+                    WM_MACDOCK_POPOVER_CMD,
+                    WPARAM(POP_CMD_TRIM_RAM),
+                    LPARAM(0),
+                );
             } else if tgt == "macdock:clipboard" {
                 system_status::open_clipboard_history();
             } else if tgt == "macdock:emoji" {
@@ -1367,7 +2368,12 @@ unsafe fn run_action(hwnd: HWND, st: &mut PopoverState, action: PopAction) {
                 }
             } else if let Some(ans) = tgt.strip_prefix("macdock:copy:") {
                 system_status::copy_text_to_clipboard(ans);
-                let _ = PostMessageW(st.dock_hwnd, WM_MACDOCK_POPOVER_CMD, WPARAM(POP_CMD_COPY_NOTIFY), LPARAM(0));
+                let _ = PostMessageW(
+                    st.dock_hwnd,
+                    WM_MACDOCK_POPOVER_CMD,
+                    WPARAM(POP_CMD_COPY_NOTIFY),
+                    LPARAM(0),
+                );
             } else {
                 let _ = shortcut_resolver::launch_target(&tgt, &args);
             }
@@ -1384,7 +2390,11 @@ unsafe fn force_focus_hwnd(hwnd: HWND) {
     };
     let fg = GetForegroundWindow();
     let cur_tid = GetCurrentThreadId();
-    let fg_tid = if !fg.0.is_null() { GetWindowThreadProcessId(fg, None) } else { 0 };
+    let fg_tid = if !fg.0.is_null() {
+        GetWindowThreadProcessId(fg, None)
+    } else {
+        0
+    };
     if fg_tid != 0 && fg_tid != cur_tid {
         let _ = AttachThreadInput(cur_tid, fg_tid, true);
     }
@@ -1398,7 +2408,14 @@ unsafe fn force_focus_hwnd(hwnd: HWND) {
 
 unsafe fn draw_mini_wifi(rt: &ID2D1DCRenderTarget, cx: f32, cy: f32, c: D2D1_COLOR_F) {
     if let Ok(b) = rt.CreateSolidColorBrush(&c, None) {
-        rt.FillEllipse(&D2D1_ELLIPSE { point: D2D_POINT_2F { x: cx, y: cy + 3.4 }, radiusX: 1.3, radiusY: 1.3 }, &b);
+        rt.FillEllipse(
+            &D2D1_ELLIPSE {
+                point: D2D_POINT_2F { x: cx, y: cy + 3.4 },
+                radiusX: 1.3,
+                radiusY: 1.3,
+            },
+            &b,
+        );
         for rad in [3.8_f32, 6.4_f32] {
             let a0 = -std::f32::consts::FRAC_PI_4 - 0.1;
             let a1 = -3.0 * std::f32::consts::FRAC_PI_4 + 0.1;
@@ -1406,8 +2423,14 @@ unsafe fn draw_mini_wifi(rt: &ID2D1DCRenderTarget, cx: f32, cy: f32, c: D2D1_COL
                 let ang0 = a1 + (a0 - a1) * (s as f32 / 5.0);
                 let ang1 = a1 + (a0 - a1) * ((s + 1) as f32 / 5.0);
                 rt.DrawLine(
-                    D2D_POINT_2F { x: cx + ang0.cos() * rad, y: cy + 3.6 + ang0.sin() * rad },
-                    D2D_POINT_2F { x: cx + ang1.cos() * rad, y: cy + 3.6 + ang1.sin() * rad },
+                    D2D_POINT_2F {
+                        x: cx + ang0.cos() * rad,
+                        y: cy + 3.6 + ang0.sin() * rad,
+                    },
+                    D2D_POINT_2F {
+                        x: cx + ang1.cos() * rad,
+                        y: cy + 3.6 + ang1.sin() * rad,
+                    },
                     &b,
                     1.3,
                     None,
@@ -1419,22 +2442,83 @@ unsafe fn draw_mini_wifi(rt: &ID2D1DCRenderTarget, cx: f32, cy: f32, c: D2D1_COL
 
 unsafe fn draw_mini_bt(rt: &ID2D1DCRenderTarget, cx: f32, cy: f32, c: D2D1_COLOR_F) {
     if let Ok(b) = rt.CreateSolidColorBrush(&c, None) {
-        rt.DrawLine(D2D_POINT_2F { x: cx, y: cy - 6.0 }, D2D_POINT_2F { x: cx, y: cy + 6.0 }, &b, 1.3, None);
-        rt.DrawLine(D2D_POINT_2F { x: cx, y: cy - 6.0 }, D2D_POINT_2F { x: cx + 3.8, y: cy - 2.6 }, &b, 1.3, None);
-        rt.DrawLine(D2D_POINT_2F { x: cx + 3.8, y: cy - 2.6 }, D2D_POINT_2F { x: cx - 3.4, y: cy + 2.8 }, &b, 1.3, None);
-        rt.DrawLine(D2D_POINT_2F { x: cx, y: cy + 6.0 }, D2D_POINT_2F { x: cx + 3.8, y: cy + 2.6 }, &b, 1.3, None);
-        rt.DrawLine(D2D_POINT_2F { x: cx + 3.8, y: cy + 2.6 }, D2D_POINT_2F { x: cx - 3.4, y: cy - 2.8 }, &b, 1.3, None);
+        rt.DrawLine(
+            D2D_POINT_2F { x: cx, y: cy - 6.0 },
+            D2D_POINT_2F { x: cx, y: cy + 6.0 },
+            &b,
+            1.3,
+            None,
+        );
+        rt.DrawLine(
+            D2D_POINT_2F { x: cx, y: cy - 6.0 },
+            D2D_POINT_2F {
+                x: cx + 3.8,
+                y: cy - 2.6,
+            },
+            &b,
+            1.3,
+            None,
+        );
+        rt.DrawLine(
+            D2D_POINT_2F {
+                x: cx + 3.8,
+                y: cy - 2.6,
+            },
+            D2D_POINT_2F {
+                x: cx - 3.4,
+                y: cy + 2.8,
+            },
+            &b,
+            1.3,
+            None,
+        );
+        rt.DrawLine(
+            D2D_POINT_2F { x: cx, y: cy + 6.0 },
+            D2D_POINT_2F {
+                x: cx + 3.8,
+                y: cy + 2.6,
+            },
+            &b,
+            1.3,
+            None,
+        );
+        rt.DrawLine(
+            D2D_POINT_2F {
+                x: cx + 3.8,
+                y: cy + 2.6,
+            },
+            D2D_POINT_2F {
+                x: cx - 3.4,
+                y: cy - 2.8,
+            },
+            &b,
+            1.3,
+            None,
+        );
     }
 }
 
 unsafe fn draw_mini_sun(rt: &ID2D1DCRenderTarget, cx: f32, cy: f32, c: D2D1_COLOR_F) {
     if let Ok(b) = rt.CreateSolidColorBrush(&c, None) {
-        rt.FillEllipse(&D2D1_ELLIPSE { point: D2D_POINT_2F { x: cx, y: cy }, radiusX: 3.1, radiusY: 3.1 }, &b);
+        rt.FillEllipse(
+            &D2D1_ELLIPSE {
+                point: D2D_POINT_2F { x: cx, y: cy },
+                radiusX: 3.1,
+                radiusY: 3.1,
+            },
+            &b,
+        );
         for i in 0..8 {
             let a = (i as f32) * std::f32::consts::FRAC_PI_4;
             rt.DrawLine(
-                D2D_POINT_2F { x: cx + a.cos() * 4.7, y: cy + a.sin() * 4.7 },
-                D2D_POINT_2F { x: cx + a.cos() * 6.8, y: cy + a.sin() * 6.8 },
+                D2D_POINT_2F {
+                    x: cx + a.cos() * 4.7,
+                    y: cy + a.sin() * 4.7,
+                },
+                D2D_POINT_2F {
+                    x: cx + a.cos() * 6.8,
+                    y: cy + a.sin() * 6.8,
+                },
                 &b,
                 1.25,
                 None,
@@ -1468,16 +2552,43 @@ unsafe fn make_fmt(
     align: windows::Win32::Graphics::DirectWrite::DWRITE_TEXT_ALIGNMENT,
 ) -> Option<IDWriteTextFormat> {
     let f = dw
-        .CreateTextFormat(w!("Segoe UI Variable Text"), None, weight, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size, w!("en-us"))
-        .or_else(|_| dw.CreateTextFormat(w!("Segoe UI"), None, weight, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size, w!("en-us")))
+        .CreateTextFormat(
+            w!("Segoe UI Variable Text"),
+            None,
+            weight,
+            DWRITE_FONT_STYLE_NORMAL,
+            DWRITE_FONT_STRETCH_NORMAL,
+            size,
+            w!("en-us"),
+        )
+        .or_else(|_| {
+            dw.CreateTextFormat(
+                w!("Segoe UI"),
+                None,
+                weight,
+                DWRITE_FONT_STYLE_NORMAL,
+                DWRITE_FONT_STRETCH_NORMAL,
+                size,
+                w!("en-us"),
+            )
+        })
         .ok()?;
     let _ = f.SetTextAlignment(align);
     let _ = f.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
     Some(f)
 }
 
-unsafe fn fill_card(rt: &ID2D1DCRenderTarget, rect: D2D_RECT_F, bg: D2D1_COLOR_F, border: D2D1_COLOR_F) {
-    let rr = D2D1_ROUNDED_RECT { rect, radiusX: 14.0, radiusY: 14.0 };
+unsafe fn fill_card(
+    rt: &ID2D1DCRenderTarget,
+    rect: D2D_RECT_F,
+    bg: D2D1_COLOR_F,
+    border: D2D1_COLOR_F,
+) {
+    let rr = D2D1_ROUNDED_RECT {
+        rect,
+        radiusX: 14.0,
+        radiusY: 14.0,
+    };
     fill_rr(rt, rr, bg);
     stroke_rr(rt, rr, border, 0.9);
 }
@@ -1496,23 +2607,54 @@ unsafe fn stroke_rr(rt: &ID2D1DCRenderTarget, rr: D2D1_ROUNDED_RECT, c: D2D1_COL
 
 unsafe fn fill_circle(rt: &ID2D1DCRenderTarget, cx: f32, cy: f32, rad: f32, c: D2D1_COLOR_F) {
     if let Ok(b) = rt.CreateSolidColorBrush(&c, None) {
-        rt.FillEllipse(&D2D1_ELLIPSE { point: D2D_POINT_2F { x: cx, y: cy }, radiusX: rad, radiusY: rad }, &b);
+        rt.FillEllipse(
+            &D2D1_ELLIPSE {
+                point: D2D_POINT_2F { x: cx, y: cy },
+                radiusX: rad,
+                radiusY: rad,
+            },
+            &b,
+        );
     }
 }
 
 unsafe fn draw_sep(rt: &ID2D1DCRenderTarget, x0: f32, x1: f32, y: f32, c: D2D1_COLOR_F) {
     if let Ok(b) = rt.CreateSolidColorBrush(&c, None) {
-        rt.DrawLine(D2D_POINT_2F { x: x0, y }, D2D_POINT_2F { x: x1, y }, &b, 0.9, None);
+        rt.DrawLine(
+            D2D_POINT_2F { x: x0, y },
+            D2D_POINT_2F { x: x1, y },
+            &b,
+            0.9,
+            None,
+        );
     }
 }
 
-unsafe fn draw_txt(rt: &ID2D1DCRenderTarget, text: &str, rect: D2D_RECT_F, fmt: &IDWriteTextFormat, c: D2D1_COLOR_F) {
+unsafe fn draw_txt(
+    rt: &ID2D1DCRenderTarget,
+    text: &str,
+    rect: D2D_RECT_F,
+    fmt: &IDWriteTextFormat,
+    c: D2D1_COLOR_F,
+) {
     let wide: Vec<u16> = text.encode_utf16().collect();
     if let Ok(b) = rt.CreateSolidColorBrush(&c, None) {
-        rt.DrawText(&wide, fmt, &rect, &b, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
+        rt.DrawText(
+            &wide,
+            fmt,
+            &rect,
+            &b,
+            D2D1_DRAW_TEXT_OPTIONS_CLIP,
+            DWRITE_MEASURING_MODE_NATURAL,
+        );
     }
 }
 
 fn r(left: f32, top: f32, right: f32, bottom: f32) -> D2D_RECT_F {
-    D2D_RECT_F { left, top, right, bottom }
+    D2D_RECT_F {
+        left,
+        top,
+        right,
+        bottom,
+    }
 }

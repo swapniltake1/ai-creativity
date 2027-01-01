@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 use windows::core::PWSTR;
-use windows::Win32::Foundation::{BOOL, CloseHandle, HWND, LPARAM, RECT, WPARAM};
+use windows::Win32::Foundation::{CloseHandle, BOOL, HWND, LPARAM, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
 use windows::Win32::System::Threading::{
     AttachThreadInput, GetCurrentThreadId, OpenProcess, QueryFullProcessImageNameW,
@@ -11,8 +11,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
     BringWindowToTop, EnumWindows, GetClassNameW, GetForegroundWindow, GetWindow,
     GetWindowLongPtrW, GetWindowRect, GetWindowTextLengthW, GetWindowTextW,
     GetWindowThreadProcessId, IsIconic, IsWindowVisible, IsZoomed, PostMessageW,
-    SetForegroundWindow, ShowWindow, GWL_EXSTYLE, GW_OWNER, SW_MAXIMIZE, SW_MINIMIZE,
-    SW_RESTORE, SW_SHOW, WM_CLOSE, WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    SetForegroundWindow, ShowWindow, GWL_EXSTYLE, GW_OWNER, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE,
+    SW_SHOW, WM_CLOSE, WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
 };
 
 use crate::models::application::normalize_app_id;
@@ -214,7 +214,9 @@ pub fn activate_window(hwnd_val: isize) {
         let fg = GetForegroundWindow();
         let fg_thread = GetWindowThreadProcessId(fg, None);
         let cur_thread = GetCurrentThreadId();
-        let attached = fg_thread != 0 && fg_thread != cur_thread && AttachThreadInput(cur_thread, fg_thread, true).as_bool();
+        let attached = fg_thread != 0
+            && fg_thread != cur_thread
+            && AttachThreadInput(cur_thread, fg_thread, true).as_bool();
 
         let _ = BringWindowToTop(hwnd);
         let _ = SetForegroundWindow(hwnd);
@@ -365,7 +367,10 @@ pub fn friendly_app_name(exe_path: &str, window_title: &str) -> String {
             // Title-case simple lowercase exe stems.
             let mut chars = mapped.chars();
             if let Some(first) = chars.next() {
-                if mapped.chars().all(|c| c.is_ascii_lowercase() || c == '_' || c == '-') {
+                if mapped
+                    .chars()
+                    .all(|c| c.is_ascii_lowercase() || c == '_' || c == '-')
+                {
                     return first.to_ascii_uppercase().to_string()
                         + &chars.as_str().replace(['_', '-'], " ");
                 }
@@ -390,7 +395,12 @@ fn clean_title(title: &str) -> String {
 /// Returns `true` if the current foreground window is a true full-screen window
 /// (video player, F11 browser, game, slideshow) covering the given monitor bounds.
 /// Desktop/Explorer shell windows and MacDock's own windows are excluded.
-pub fn is_foreground_fullscreen(mon_left: i32, mon_top: i32, mon_right: i32, mon_bottom: i32) -> bool {
+pub fn is_foreground_fullscreen(
+    mon_left: i32,
+    mon_top: i32,
+    mon_right: i32,
+    mon_bottom: i32,
+) -> bool {
     unsafe {
         let fg = GetForegroundWindow();
         if fg.0.is_null() {
@@ -404,8 +414,12 @@ pub fn is_foreground_fullscreen(mon_left: i32, mon_top: i32, mon_right: i32, mon
         let cls = get_window_class(fg);
         if matches!(
             cls.as_str(),
-            "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd"
-                | "Windows.UI.Core.CoreWindow" | "DV2ControlHost"
+            "Progman"
+                | "WorkerW"
+                | "Shell_TrayWnd"
+                | "Shell_SecondaryTrayWnd"
+                | "Windows.UI.Core.CoreWindow"
+                | "DV2ControlHost"
         ) {
             return false;
         }
@@ -422,7 +436,13 @@ pub fn is_foreground_fullscreen(mon_left: i32, mon_top: i32, mon_right: i32, mon
 }
 
 /// Returns `true` if the window's center point lies inside the specified monitor rect.
-pub fn window_on_monitor(hwnd_raw: isize, mon_left: i32, mon_top: i32, mon_right: i32, mon_bottom: i32) -> bool {
+pub fn window_on_monitor(
+    hwnd_raw: isize,
+    mon_left: i32,
+    mon_top: i32,
+    mon_right: i32,
+    mon_bottom: i32,
+) -> bool {
     if hwnd_raw == 0 {
         return false;
     }
@@ -510,7 +530,12 @@ pub fn snap_foreground_window(snap: WindowSnap) {
         let cy = (cur_r.top + cur_r.bottom) / 2;
         let cur_idx = monitors
             .iter()
-            .position(|m| cx >= m.bounds.left && cx < m.bounds.right && cy >= m.bounds.top && cy < m.bounds.bottom)
+            .position(|m| {
+                cx >= m.bounds.left
+                    && cx < m.bounds.right
+                    && cy >= m.bounds.top
+                    && cy < m.bounds.bottom
+            })
             .unwrap_or(0);
 
         let target_mon = if snap == WindowSnap::NextMonitor && monitors.len() > 1 {
@@ -542,6 +567,14 @@ pub fn snap_foreground_window(snap: WindowSnap) {
         if IsZoomed(fg).as_bool() || IsIconic(fg).as_bool() {
             let _ = ShowWindow(fg, SW_RESTORE);
         }
-        let _ = SetWindowPos(fg, None, nx, ny, nw.max(200), nh.max(150), SWP_NOZORDER | SWP_SHOWWINDOW);
+        let _ = SetWindowPos(
+            fg,
+            None,
+            nx,
+            ny,
+            nw.max(200),
+            nh.max(150),
+            SWP_NOZORDER | SWP_SHOWWINDOW,
+        );
     }
 }

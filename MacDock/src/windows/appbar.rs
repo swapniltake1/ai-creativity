@@ -143,14 +143,28 @@ impl DockAppBar {
     }
 
     /// Re-snaps the AppBar if Windows or an exiting taskbar shifted it off the edge.
-    pub fn is_flush_with(&self, monitor: &MonitorInfo, position: DockPosition, thickness_px: i32) -> bool {
+    pub fn is_flush_with(
+        &self,
+        monitor: &MonitorInfo,
+        position: DockPosition,
+        thickness_px: i32,
+    ) -> bool {
         if !self.registered || self.last_thickness_px != thickness_px {
             return false;
         }
         match position {
-            DockPosition::Bottom => self.last_rect.bottom == monitor.bounds.bottom && self.last_rect.top == monitor.bounds.bottom - thickness_px,
-            DockPosition::Left => self.last_rect.left == monitor.bounds.left && self.last_rect.right == monitor.bounds.left + thickness_px,
-            DockPosition::Right => self.last_rect.right == monitor.bounds.right && self.last_rect.left == monitor.bounds.right - thickness_px,
+            DockPosition::Bottom => {
+                self.last_rect.bottom == monitor.bounds.bottom
+                    && self.last_rect.top == monitor.bounds.bottom - thickness_px
+            }
+            DockPosition::Left => {
+                self.last_rect.left == monitor.bounds.left
+                    && self.last_rect.right == monitor.bounds.left + thickness_px
+            }
+            DockPosition::Right => {
+                self.last_rect.right == monitor.bounds.right
+                    && self.last_rect.left == monitor.bounds.right - thickness_px
+            }
         }
     }
 

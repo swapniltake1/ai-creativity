@@ -23,7 +23,12 @@ pub fn enumerate_monitors() -> Vec<MonitorInfo> {
     // SAFETY: `ptr` remains valid and uniquely accessed on this thread for the
     // synchronous duration of `EnumDisplayMonitors`.
     unsafe {
-        let _ = EnumDisplayMonitors(HDC(std::ptr::null_mut()), None, Some(monitor_enum_proc), LPARAM(ptr as isize));
+        let _ = EnumDisplayMonitors(
+            HDC(std::ptr::null_mut()),
+            None,
+            Some(monitor_enum_proc),
+            LPARAM(ptr as isize),
+        );
     }
 
     // Sort primary monitor first, then left-to-right for deterministic indexing.

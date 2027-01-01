@@ -1,8 +1,8 @@
 1 ICON "macdock.ico"
 
 1 VERSIONINFO
-FILEVERSION 3,0,1,0
-PRODUCTVERSION 3,0,1,0
+FILEVERSION 4,0,0,0
+PRODUCTVERSION 4,0,0,0
 FILEFLAGSMASK 0x3fL
 FILEFLAGS 0x0L
 FILEOS 0x40004L
@@ -15,12 +15,12 @@ BEGIN
         BEGIN
             VALUE "CompanyName", "MacDock"
             VALUE "FileDescription", "MacDock - macOS-Style Dock for Windows 11"
-            VALUE "FileVersion", "3.0.1.0"
+            VALUE "FileVersion", "4.0.0.0"
             VALUE "InternalName", "MacDock.exe"
             VALUE "LegalCopyright", "Copyright (c) 2026-2027 MacDock Contributors (MIT License)"
             VALUE "OriginalFilename", "MacDock.exe"
             VALUE "ProductName", "MacDock"
-            VALUE "ProductVersion", "3.0.1.0"
+            VALUE "ProductVersion", "4.0.0.0"
         END
     END
     BLOCK "VarFileInfo"

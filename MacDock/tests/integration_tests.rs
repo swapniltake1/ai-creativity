@@ -6,7 +6,10 @@ use macdock::windows::{display_manager, taskbar, window_manager};
 #[test]
 fn detects_at_least_one_monitor_with_valid_dpi() {
     let monitors = display_manager::enumerate_monitors();
-    assert!(!monitors.is_empty(), "Windows must report at least 1 monitor");
+    assert!(
+        !monitors.is_empty(),
+        "Windows must report at least 1 monitor"
+    );
     let primary = monitors.iter().find(|m| m.is_primary);
     assert!(primary.is_some(), "Primary monitor must be flagged");
     let p = primary.unwrap();
@@ -20,7 +23,11 @@ fn enumerates_running_windows_and_groups_cleanly() {
     // Ensure no duplicate normalized ids exist after grouping.
     let mut ids = std::collections::HashSet::new();
     for app in &apps {
-        assert!(ids.insert(app.id.clone()), "Duplicate app id found: {}", app.id);
+        assert!(
+            ids.insert(app.id.clone()),
+            "Duplicate app id found: {}",
+            app.id
+        );
     }
 }
 
@@ -37,7 +44,10 @@ fn extracts_explorer_icon_pixels() {
     assert!(icon.is_some(), "Should extract File Explorer icon");
     let img = icon.unwrap();
     assert!(img.width >= 32 && img.height >= 32);
-    assert_eq!(img.bgra_premultiplied.len(), (img.width * img.height * 4) as usize);
+    assert_eq!(
+        img.bgra_premultiplied.len(),
+        (img.width * img.height * 4) as usize
+    );
 }
 
 #[test]
@@ -85,5 +95,8 @@ fn calendar_math_matches_known_dates() {
     assert_eq!(macdock::windows::system_status::days_in_month(2024, 2), 29);
     assert_eq!(macdock::windows::system_status::days_in_month(2026, 2), 28);
     // 2026-12-30 is Wednesday (3)
-    assert_eq!(macdock::windows::system_status::day_of_week(2026, 12, 30), 3);
+    assert_eq!(
+        macdock::windows::system_status::day_of_week(2026, 12, 30),
+        3
+    );
 }

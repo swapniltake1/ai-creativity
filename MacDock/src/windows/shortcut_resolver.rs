@@ -1,12 +1,12 @@
 use std::path::Path;
-use windows::core::{w, HSTRING, Interface, PCWSTR};
+use windows::core::{w, Interface, HSTRING, PCWSTR};
 use windows::Win32::Foundation::HWND;
 use windows::Win32::System::Com::{
     CoCreateInstance, IPersistFile, CLSCTX_INPROC_SERVER, STGM_READ,
 };
 use windows::Win32::UI::Shell::{
-    IShellLinkW, SHObjectProperties, SHQueryRecycleBinW, ShellExecuteW, ShellLink,
-    SHOP_FILEPATH, SHQUERYRBINFO, SLGP_RAWPATH,
+    IShellLinkW, SHObjectProperties, SHQueryRecycleBinW, ShellExecuteW, ShellLink, SHOP_FILEPATH,
+    SHQUERYRBINFO, SLGP_RAWPATH,
 };
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
@@ -32,7 +32,8 @@ pub fn resolve_lnk(lnk_path: &Path) -> Option<ResolvedShortcut> {
 
     // SAFETY: Standard Shell COM interface calls on an initialized STA thread.
     unsafe {
-        let shell_link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).ok()?;
+        let shell_link: IShellLinkW =
+            CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).ok()?;
         let persist: IPersistFile = shell_link.cast().ok()?;
         let path_w = HSTRING::from(lnk_path.as_os_str());
         persist.Load(PCWSTR(path_w.as_ptr()), STGM_READ).ok()?;
@@ -84,15 +85,15 @@ pub fn launch_target(target: &str, arguments: &str) -> Result<(), String> {
         PCWSTR(args_w.as_ptr())
     };
 
-    let working_dir = Path::new(&expanded_target)
-        .parent()
-        .and_then(|p| {
-            if p.as_os_str().is_empty() || expanded_target.contains(':') && !expanded_target.contains('\\') {
-                None
-            } else {
-                Some(HSTRING::from(p.as_os_str()))
-            }
-        });
+    let working_dir = Path::new(&expanded_target).parent().and_then(|p| {
+        if p.as_os_str().is_empty()
+            || expanded_target.contains(':') && !expanded_target.contains('\\')
+        {
+            None
+        } else {
+            Some(HSTRING::from(p.as_os_str()))
+        }
+    });
     let dir_ptr = working_dir
         .as_ref()
         .map(|s| PCWSTR(s.as_ptr()))
@@ -116,7 +117,10 @@ pub fn launch_target(target: &str, arguments: &str) -> Result<(), String> {
             expanded_target,
             result.0 as isize
         );
-        Err(format!("Failed to launch '{}' (error {})", target, result.0 as isize))
+        Err(format!(
+            "Failed to launch '{}' (error {})",
+            target, result.0 as isize
+        ))
     } else {
         tracing::info!("Launched '{}'", expanded_target);
         Ok(())
@@ -138,7 +142,12 @@ pub fn show_properties(hwnd: HWND, target: &str) {
     let expanded = expand_env_vars(target);
     let target_w = HSTRING::from(expanded.as_str());
     unsafe {
-        let _ = SHObjectProperties(hwnd, SHOP_FILEPATH, PCWSTR(target_w.as_ptr()), PCWSTR::null());
+        let _ = SHObjectProperties(
+            hwnd,
+            SHOP_FILEPATH,
+            PCWSTR(target_w.as_ptr()),
+            PCWSTR::null(),
+        );
     }
 }
 

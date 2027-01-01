@@ -146,11 +146,7 @@ pub fn resting_centers(items: &[DockItem], icon_size: f32) -> (Vec<f32>, Vec<usi
         pos += icon_size + spacing;
     }
 
-    let total_span = if items.is_empty() {
-        0.0
-    } else {
-        pos - spacing
-    };
+    let total_span = if items.is_empty() { 0.0 } else { pos - spacing };
     let half = total_span * 0.5;
     for c in &mut centers {
         *c -= half;
@@ -173,7 +169,11 @@ pub fn compute_layout(
     let base = config.icon_size;
     let spacing = icon_spacing_scaled(base, config.icon_spacing_scale);
     let (pad_main, pad_cross) = shelf_padding(base);
-    let sep_space = if config.show_separators { 15.0_f32 } else { 4.0_f32 };
+    let sep_space = if config.show_separators {
+        15.0_f32
+    } else {
+        4.0_f32
+    };
     let indicator_band = if config.show_running_indicators {
         2.5
     } else {
@@ -227,7 +227,9 @@ pub fn compute_layout(
 
     let capsule_thickness = base + pad_cross * 2.0 + indicator_band;
     // Reserve the pill height + small bottom margin via ABE_BOTTOM AppBar in Mode B so NO app overlaps it.
-    let bar_height_dip = if config.taskbar_mode == TaskbarMode::HideNative && config.position == DockPosition::Bottom {
+    let bar_height_dip = if config.taskbar_mode == TaskbarMode::HideNative
+        && config.position == DockPosition::Bottom
+    {
         capsule_thickness + config.screen_margin.clamp(4.0, 14.0) + 4.0
     } else {
         0.0
@@ -248,17 +250,41 @@ pub fn compute_layout(
         DockPosition::Bottom => {
             let cx = (surface_main - capsule_len) * 0.5;
             let cy = surface_cross - effective_shadow_margin - capsule_thickness;
-            (surface_main, surface_cross, cx, cy, capsule_len, capsule_thickness, cy)
+            (
+                surface_main,
+                surface_cross,
+                cx,
+                cy,
+                capsule_len,
+                capsule_thickness,
+                cy,
+            )
         }
         DockPosition::Left => {
             let cx = effective_shadow_margin * 0.45;
             let cy = (surface_main - capsule_len) * 0.5;
-            (surface_cross, surface_main, cx, cy, capsule_thickness, capsule_len, cy)
+            (
+                surface_cross,
+                surface_main,
+                cx,
+                cy,
+                capsule_thickness,
+                capsule_len,
+                cy,
+            )
         }
         DockPosition::Right => {
             let cx = surface_cross - effective_shadow_margin * 0.45 - capsule_thickness;
             let cy = (surface_main - capsule_len) * 0.5;
-            (surface_cross, surface_main, cx, cy, capsule_thickness, capsule_len, cy)
+            (
+                surface_cross,
+                surface_main,
+                cx,
+                cy,
+                capsule_thickness,
+                capsule_len,
+                cy,
+            )
         }
     };
 

@@ -15,25 +15,22 @@ use windows::Win32::Graphics::DirectWrite::{
     DWriteCreateFactory, IDWriteFactory, IDWriteTextFormat, DWRITE_FACTORY_TYPE_SHARED,
     DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT_BOLD,
     DWRITE_FONT_WEIGHT_MEDIUM, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_WEIGHT_SEMI_BOLD,
-    DWRITE_MEASURING_MODE_NATURAL, DWRITE_PARAGRAPH_ALIGNMENT_CENTER,
-    DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_TEXT_ALIGNMENT_TRAILING,
-    DWRITE_WORD_WRAPPING_NO_WRAP,
+    DWRITE_MEASURING_MODE_NATURAL, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_CENTER,
+    DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_TEXT_ALIGNMENT_TRAILING, DWRITE_WORD_WRAPPING_NO_WRAP,
 };
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 use windows::Win32::Graphics::Gdi::{
     CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, SelectObject, AC_SRC_ALPHA,
-    AC_SRC_OVER, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, BLENDFUNCTION, DIB_RGB_COLORS, HBITMAP,
-    HDC,
+    AC_SRC_OVER, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, BLENDFUNCTION, DIB_RGB_COLORS, HBITMAP, HDC,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Controls::WM_MOUSELEAVE;
 use windows::Win32::UI::Input::KeyboardAndMouse::{TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, GetWindowLongPtrW, LoadCursorW,
-    RegisterClassW, SetForegroundWindow, SetWindowLongPtrW, ShowWindow, UpdateLayeredWindow,
-    GWLP_USERDATA, IDC_ARROW, SW_HIDE, SW_SHOW, ULW_ALPHA, WA_INACTIVE, WM_ACTIVATE, WM_KEYDOWN,
-    WM_LBUTTONUP, WM_MOUSEMOVE, WNDCLASSW, WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
-    WS_POPUP,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, GetWindowLongPtrW, LoadCursorW, RegisterClassW,
+    SetForegroundWindow, SetWindowLongPtrW, ShowWindow, UpdateLayeredWindow, GWLP_USERDATA,
+    IDC_ARROW, SW_HIDE, SW_SHOW, ULW_ALPHA, WA_INACTIVE, WM_ACTIVATE, WM_KEYDOWN, WM_LBUTTONUP,
+    WM_MOUSEMOVE, WNDCLASSW, WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
 
 use crate::dock::renderer::{color, is_dark_theme};
@@ -116,7 +113,8 @@ impl DownloadsStack {
             )
             .ok()?;
 
-            let d2d: ID2D1Factory = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None).ok()?;
+            let d2d: ID2D1Factory =
+                D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None).ok()?;
             let dw: IDWriteFactory = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED).ok()?;
             let props = D2D1_RENDER_TARGET_PROPERTIES {
                 r#type: D2D1_RENDER_TARGET_TYPE_SOFTWARE,
@@ -132,11 +130,36 @@ impl DownloadsStack {
             let rt = d2d.CreateDCRenderTarget(&props).ok()?;
             let mem_dc = CreateCompatibleDC(None);
 
-            let fmt_title = make_fmt(&dw, 13.0, DWRITE_FONT_WEIGHT_BOLD, DWRITE_TEXT_ALIGNMENT_LEADING)?;
-            let fmt_item = make_fmt(&dw, 12.2, DWRITE_FONT_WEIGHT_MEDIUM, DWRITE_TEXT_ALIGNMENT_LEADING)?;
-            let fmt_sub = make_fmt(&dw, 10.5, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_TRAILING)?;
-            let fmt_badge = make_fmt(&dw, 8.6, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_CENTER)?;
-            let fmt_btn = make_fmt(&dw, 12.0, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_CENTER)?;
+            let fmt_title = make_fmt(
+                &dw,
+                13.0,
+                DWRITE_FONT_WEIGHT_BOLD,
+                DWRITE_TEXT_ALIGNMENT_LEADING,
+            )?;
+            let fmt_item = make_fmt(
+                &dw,
+                12.2,
+                DWRITE_FONT_WEIGHT_MEDIUM,
+                DWRITE_TEXT_ALIGNMENT_LEADING,
+            )?;
+            let fmt_sub = make_fmt(
+                &dw,
+                10.5,
+                DWRITE_FONT_WEIGHT_NORMAL,
+                DWRITE_TEXT_ALIGNMENT_TRAILING,
+            )?;
+            let fmt_badge = make_fmt(
+                &dw,
+                8.6,
+                DWRITE_FONT_WEIGHT_SEMI_BOLD,
+                DWRITE_TEXT_ALIGNMENT_CENTER,
+            )?;
+            let fmt_btn = make_fmt(
+                &dw,
+                12.0,
+                DWRITE_FONT_WEIGHT_SEMI_BOLD,
+                DWRITE_TEXT_ALIGNMENT_CENTER,
+            )?;
 
             let state = Box::new(DlState {
                 is_dark: true,
@@ -209,7 +232,8 @@ impl DownloadsStack {
             let phys_h = (st.height_dip * st.scale).ceil() as i32;
 
             let mut win_x = anchor_cx - phys_w / 2;
-            let mut win_y = anchor_top - phys_h + (SHADOW_PAD * st.scale) as i32 - (6.0 * st.scale) as i32;
+            let mut win_y =
+                anchor_top - phys_h + (SHADOW_PAD * st.scale) as i32 - (6.0 * st.scale) as i32;
 
             // Clamp inside monitor bounds.
             if win_x + phys_w > monitor.bounds.right - 4 {
@@ -284,7 +308,9 @@ fn file_badge(path: &std::path::Path, is_dir: bool) -> (String, D2D1_COLOR_F) {
         .to_ascii_lowercase();
     match ext.as_str() {
         "pdf" => ("PDF".to_string(), color(0.88, 0.24, 0.22, 1.0)),
-        "png" | "jpg" | "jpeg" | "gif" | "webp" | "svg" => ("IMG".to_string(), color(0.18, 0.68, 0.44, 1.0)),
+        "png" | "jpg" | "jpeg" | "gif" | "webp" | "svg" => {
+            ("IMG".to_string(), color(0.18, 0.68, 0.44, 1.0))
+        }
         "zip" | "rar" | "7z" | "tar" | "gz" => ("ZIP".to_string(), color(0.56, 0.36, 0.86, 1.0)),
         "mp4" | "mov" | "mkv" | "webm" | "avi" => ("VID".to_string(), color(0.92, 0.42, 0.20, 1.0)),
         "mp3" | "wav" | "flac" | "m4a" => ("AUD".to_string(), color(0.92, 0.26, 0.54, 1.0)),
@@ -293,7 +319,14 @@ fn file_badge(path: &std::path::Path, is_dir: bool) -> (String, D2D1_COLOR_F) {
         "xls" | "xlsx" | "csv" => ("XLS".to_string(), color(0.14, 0.58, 0.34, 1.0)),
         "ppt" | "pptx" => ("PPT".to_string(), color(0.90, 0.40, 0.16, 1.0)),
         "" => ("FILE".to_string(), color(0.46, 0.48, 0.54, 1.0)),
-        other => (other.chars().take(3).collect::<String>().to_ascii_uppercase(), color(0.40, 0.46, 0.56, 1.0)),
+        other => (
+            other
+                .chars()
+                .take(3)
+                .collect::<String>()
+                .to_ascii_uppercase(),
+            color(0.40, 0.46, 0.56, 1.0),
+        ),
     }
 }
 
@@ -341,7 +374,14 @@ unsafe fn ensure_dib(st: &mut DlState, phys_w: i32, phys_h: i32) -> bool {
     true
 }
 
-unsafe fn paint_downloads(hwnd: HWND, st: &mut DlState, win_x: i32, win_y: i32, phys_w: i32, phys_h: i32) {
+unsafe fn paint_downloads(
+    hwnd: HWND,
+    st: &mut DlState,
+    win_x: i32,
+    win_y: i32,
+    phys_w: i32,
+    phys_h: i32,
+) {
     if !ensure_dib(st, phys_w, phys_h) {
         return;
     }
@@ -400,7 +440,10 @@ unsafe fn paint_downloads(hwnd: HWND, st: &mut DlState, win_x: i32, win_y: i32, 
     // Soft outer drop shadow
     for i in 1..=3 {
         let off = i as f32 * 3.0;
-        if let Ok(sb) = st.rt.CreateSolidColorBrush(&color(0.0, 0.0, 0.0, 0.09), None) {
+        if let Ok(sb) = st
+            .rt
+            .CreateSolidColorBrush(&color(0.0, 0.0, 0.0, 0.09), None)
+        {
             st.rt.FillRoundedRectangle(
                 &D2D1_ROUNDED_RECT {
                     rect: D2D_RECT_F {
@@ -462,8 +505,14 @@ unsafe fn paint_downloads(hwnd: HWND, st: &mut DlState, win_x: i32, win_y: i32, 
     );
     if let Ok(lb) = st.rt.CreateSolidColorBrush(&hairline, None) {
         st.rt.DrawLine(
-            D2D_POINT_2F { x: card_x + 12.0, y: card_y + 36.0 },
-            D2D_POINT_2F { x: card_x + card_w - 12.0, y: card_y + 36.0 },
+            D2D_POINT_2F {
+                x: card_x + 12.0,
+                y: card_y + 36.0,
+            },
+            D2D_POINT_2F {
+                x: card_x + card_w - 12.0,
+                y: card_y + 36.0,
+            },
             &lb,
             1.0,
             None,
@@ -496,7 +545,11 @@ unsafe fn paint_downloads(hwnd: HWND, st: &mut DlState, win_x: i32, win_y: i32, 
             if st.hover_idx == Some(i) {
                 if let Ok(hb) = st.rt.CreateSolidColorBrush(&hover_bg, None) {
                     st.rt.FillRoundedRectangle(
-                        &D2D1_ROUNDED_RECT { rect: row_r, radiusX: 8.0, radiusY: 8.0 },
+                        &D2D1_ROUNDED_RECT {
+                            rect: row_r,
+                            radiusX: 8.0,
+                            radiusY: 8.0,
+                        },
                         &hb,
                     );
                 }
@@ -511,11 +564,21 @@ unsafe fn paint_downloads(hwnd: HWND, st: &mut DlState, win_x: i32, win_y: i32, 
             };
             if let Ok(bb) = st.rt.CreateSolidColorBrush(&entry.badge_color, None) {
                 st.rt.FillRoundedRectangle(
-                    &D2D1_ROUNDED_RECT { rect: badge_r, radiusX: 5.0, radiusY: 5.0 },
+                    &D2D1_ROUNDED_RECT {
+                        rect: badge_r,
+                        radiusX: 5.0,
+                        radiusY: 5.0,
+                    },
                     &bb,
                 );
             }
-            draw_text(&st.rt, &entry.ext_label, badge_r, &st.fmt_badge, color(1.0, 1.0, 1.0, 1.0));
+            draw_text(
+                &st.rt,
+                &entry.ext_label,
+                badge_r,
+                &st.fmt_badge,
+                color(1.0, 1.0, 1.0, 1.0),
+            );
 
             let display_name = truncate_middle(&entry.name, 28);
             draw_text(
@@ -554,8 +617,14 @@ unsafe fn paint_downloads(hwnd: HWND, st: &mut DlState, win_x: i32, win_y: i32, 
     // Footer button: "Open in File Explorer"
     if let Ok(lb) = st.rt.CreateSolidColorBrush(&hairline, None) {
         st.rt.DrawLine(
-            D2D_POINT_2F { x: card_x + 12.0, y: y + 2.0 },
-            D2D_POINT_2F { x: card_x + card_w - 12.0, y: y + 2.0 },
+            D2D_POINT_2F {
+                x: card_x + 12.0,
+                y: y + 2.0,
+            },
+            D2D_POINT_2F {
+                x: card_x + card_w - 12.0,
+                y: y + 2.0,
+            },
             &lb,
             1.0,
             None,
@@ -582,18 +651,28 @@ unsafe fn paint_downloads(hwnd: HWND, st: &mut DlState, win_x: i32, win_y: i32, 
     };
     if let Ok(bb) = st.rt.CreateSolidColorBrush(&btn_bg, None) {
         st.rt.FillRoundedRectangle(
-            &D2D1_ROUNDED_RECT { rect: btn_r, radiusX: 8.0, radiusY: 8.0 },
+            &D2D1_ROUNDED_RECT {
+                rect: btn_r,
+                radiusX: 8.0,
+                radiusY: 8.0,
+            },
             &bb,
         );
     }
     draw_text(&st.rt, "Open Downloads Folder", btn_r, &st.fmt_btn, btn_fg);
-    st.hits.push(HitRow { r: btn_r, path: None });
+    st.hits.push(HitRow {
+        r: btn_r,
+        path: None,
+    });
 
     let _ = st.rt.EndDraw(None, None);
 
     let dst_pt = POINT { x: win_x, y: win_y };
     let src_pt = POINT { x: 0, y: 0 };
-    let sz = SIZE { cx: phys_w, cy: phys_h };
+    let sz = SIZE {
+        cx: phys_w,
+        cy: phys_h,
+    };
     let blend = BLENDFUNCTION {
         BlendOp: AC_SRC_OVER as u8,
         BlendFlags: 0,
@@ -673,9 +752,10 @@ unsafe extern "system" fn downloads_wndproc(
             }
             let x = (lparam.0 as i16) as f32 / st.scale.max(1.0);
             let y = ((lparam.0 >> 16) as i16) as f32 / st.scale.max(1.0);
-            let next = st.hits.iter().position(|h| {
-                x >= h.r.left && x <= h.r.right && y >= h.r.top && y <= h.r.bottom
-            });
+            let next = st
+                .hits
+                .iter()
+                .position(|h| x >= h.r.left && x <= h.r.right && y >= h.r.top && y <= h.r.bottom);
             if next != st.hover_idx {
                 st.hover_idx = next;
                 repaint_in_place(hwnd, st);
@@ -693,9 +773,11 @@ unsafe extern "system" fn downloads_wndproc(
         WM_LBUTTONUP => {
             let x = (lparam.0 as i16) as f32 / st.scale.max(1.0);
             let y = ((lparam.0 >> 16) as i16) as f32 / st.scale.max(1.0);
-            if let Some(hit) = st.hits.iter().find(|h| {
-                x >= h.r.left && x <= h.r.right && y >= h.r.top && y <= h.r.bottom
-            }) {
+            if let Some(hit) = st
+                .hits
+                .iter()
+                .find(|h| x >= h.r.left && x <= h.r.right && y >= h.r.top && y <= h.r.bottom)
+            {
                 let target = match &hit.path {
                     Some(p) => p.to_string_lossy().to_string(),
                     None => st.downloads_dir.to_string_lossy().to_string(),

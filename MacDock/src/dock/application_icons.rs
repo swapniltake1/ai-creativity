@@ -89,9 +89,9 @@ fn upload_bitmap(rt: &ID2D1DCRenderTarget, icon: &RgbaIcon) -> Option<ID2D1Bitma
 
 /// Deterministic pleasant squircle palette for fallback app badges when no exe icon exists.
 pub fn fallback_badge_color(name: &str) -> (f32, f32, f32) {
-    let hash: u32 = name
-        .bytes()
-        .fold(5381u32, |acc, b| acc.wrapping_mul(33).wrapping_add(b as u32));
+    let hash: u32 = name.bytes().fold(5381u32, |acc, b| {
+        acc.wrapping_mul(33).wrapping_add(b as u32)
+    });
     const PALETTE: &[(f32, f32, f32)] = &[
         (0.22, 0.56, 0.96), // macOS Blue
         (0.36, 0.78, 0.52), // Mint Green

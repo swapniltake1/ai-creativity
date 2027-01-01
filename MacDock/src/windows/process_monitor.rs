@@ -6,8 +6,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
     GetAncestor, GetClassNameW, GetWindow, IsWindowVisible, PostMessageW, RegisterWindowMessageW,
     ShowWindow, EVENT_OBJECT_CREATE, EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE,
     EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_SHOW, EVENT_SYSTEM_FOREGROUND,
-    EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART, GA_ROOT, GW_OWNER, OBJID_WINDOW,
-    SW_HIDE, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_APP,
+    EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART, GA_ROOT, GW_OWNER, OBJID_WINDOW, SW_HIDE,
+    WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_APP,
 };
 
 /// Custom window message posted whenever the running window set or active app changes.
@@ -46,15 +46,8 @@ impl ProcessMonitor {
                 (EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_LOCATIONCHANGE),
             ];
             for (min_ev, max_ev) in ranges {
-                let h = SetWinEventHook(
-                    min_ev,
-                    max_ev,
-                    None,
-                    Some(win_event_callback),
-                    0,
-                    0,
-                    flags,
-                );
+                let h =
+                    SetWinEventHook(min_ev, max_ev, None, Some(win_event_callback), 0, 0, flags);
                 if !h.0.is_null() {
                     hooks.push(h);
                 } else {
@@ -108,7 +101,9 @@ unsafe extern "system" fn win_event_callback(
     // In Mode B, instantly suppress Windows Explorer trying to pop open its hidden auto-hide taskbar
     // when the user hovers/clicks near the bottom edge of the screen for MacDock.
     if SUPPRESS_NATIVE_TASKBAR.load(Ordering::Relaxed)
-        && (event == EVENT_OBJECT_SHOW || event == EVENT_OBJECT_LOCATIONCHANGE || event == EVENT_OBJECT_CREATE)
+        && (event == EVENT_OBJECT_SHOW
+            || event == EVENT_OBJECT_LOCATIONCHANGE
+            || event == EVENT_OBJECT_CREATE)
     {
         let mut buf = [0u16; 32];
         let len = GetClassNameW(hwnd, &mut buf);

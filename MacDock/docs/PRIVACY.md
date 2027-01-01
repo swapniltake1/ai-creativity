@@ -1,7 +1,7 @@
 # MacDock Privacy Policy
 
 **Effective Date:** January 1, 2027  
-**Applies to:** MacDock `v3.0.1` for Windows 11
+**Applies to:** MacDock `v4.0.0` for Windows 11
 
 MacDock respects your privacy. The application operates locally on your Windows 11 device.
 
@@ -23,8 +23,9 @@ To display live desktop status indicators and controls inside the Top Menu Bar, 
 
 All values are processed strictly in memory on your device and are never transmitted externally.
 
-## 4. Local Configuration, Notes & Logs
+## 4. Local Configuration, Clipboard, Notes & Logs
 - Preferences & pinned apps: `%APPDATA%\MacDock\config.json` (plus optional `config-backup.json` when you click **Export Config**)
+- Local Clipboard History (when enabled; pauses when off, skips likely passwords/API keys/JWTs/private keys, optional auto-clear on exit): `%APPDATA%\MacDock\clipboard.json` — **never transmitted**
 - Quick Notes Scratchpad: `%APPDATA%\MacDock\notes.txt`
 - Taskbar recovery marker & backup: `%LOCALAPPDATA%\MacDock\taskbar_hidden.lock` & `workarea_backup.json` (removed automatically when taskbar is restored)
 - Diagnostic logs: `%LOCALAPPDATA%\MacDock\logs\`

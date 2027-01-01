@@ -176,11 +176,19 @@ fn backup_original_taskbar_state() {
             f.sync_all()
         });
         if let Err(err) = write_res {
-            tracing::error!("Failed to write taskbar backup temp {}: {}", tmp.display(), err);
+            tracing::error!(
+                "Failed to write taskbar backup temp {}: {}",
+                tmp.display(),
+                err
+            );
             return;
         }
         if let Err(err) = fs::rename(&tmp, &path) {
-            tracing::error!("Failed to finalize taskbar backup {}: {}", path.display(), err);
+            tracing::error!(
+                "Failed to finalize taskbar backup {}: {}",
+                path.display(),
+                err
+            );
         }
     }
 }
@@ -207,7 +215,11 @@ fn restore_original_taskbar_state() {
             }
         }
         if let Err(err) = fs::remove_file(&path) {
-            tracing::warn!("Could not delete taskbar backup {}: {}", path.display(), err);
+            tracing::warn!(
+                "Could not delete taskbar backup {}: {}",
+                path.display(),
+                err
+            );
         }
     } else if recovery::was_taskbar_left_hidden() {
         // Ensure auto-hide bit is cleared if recovery marker existed without backup file.
@@ -245,7 +257,10 @@ pub fn hide_native_taskbar() {
 
     // Step 2: Hide the taskbar windows completely (even the 1px autohide line disappears).
     let bars = find_all_taskbars();
-    tracing::info!("Hiding {} native Windows taskbar window(s) (Mode B, AppBar auto-hide active)", bars.len());
+    tracing::info!(
+        "Hiding {} native Windows taskbar window(s) (Mode B, AppBar auto-hide active)",
+        bars.len()
+    );
     unsafe {
         for hwnd in bars {
             let _ = ShowWindow(hwnd, SW_HIDE);

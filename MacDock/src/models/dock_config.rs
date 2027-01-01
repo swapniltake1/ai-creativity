@@ -199,6 +199,119 @@ impl HotCornerAction {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
+pub enum AppearanceProfile {
+    #[default]
+    Custom,
+    Minimal,
+    Dark,
+    Light,
+    Professional,
+    Transparent,
+    Compact,
+}
+
+impl AppearanceProfile {
+    pub fn presets() -> &'static [AppearanceProfile] {
+        &[
+            AppearanceProfile::Minimal,
+            AppearanceProfile::Dark,
+            AppearanceProfile::Light,
+            AppearanceProfile::Professional,
+            AppearanceProfile::Transparent,
+            AppearanceProfile::Compact,
+        ]
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            AppearanceProfile::Custom => "Custom",
+            AppearanceProfile::Minimal => "Minimal",
+            AppearanceProfile::Dark => "Dark",
+            AppearanceProfile::Light => "Light",
+            AppearanceProfile::Professional => "Pro",
+            AppearanceProfile::Transparent => "Glass",
+            AppearanceProfile::Compact => "Compact",
+        }
+    }
+
+    /// Applies this preset directly to canonical `DockConfig` fields (zero duplication).
+    pub fn apply(self, cfg: &mut DockConfig) {
+        match self {
+            AppearanceProfile::Custom => {}
+            AppearanceProfile::Minimal => {
+                cfg.theme = ThemeMode::Auto;
+                cfg.accent_color = AccentColor::Graphite;
+                cfg.icon_size = 44.0;
+                cfg.icon_spacing_scale = 0.9;
+                cfg.transparency = 0.55;
+                cfg.corner_style = CornerStyle::Rounded;
+                cfg.dot_style = DotStyle::Dot;
+                cfg.show_separators = false;
+                cfg.show_desktop_widget = false;
+                cfg.magnification_enabled = false;
+            }
+            AppearanceProfile::Dark => {
+                cfg.theme = ThemeMode::Dark;
+                cfg.accent_color = AccentColor::Blue;
+                cfg.icon_size = 52.0;
+                cfg.transparency = 0.72;
+                cfg.menubar_opacity = 0.90;
+                cfg.corner_style = CornerStyle::Rounded;
+                cfg.dot_style = DotStyle::Glow;
+                cfg.widget_opacity = 0.88;
+            }
+            AppearanceProfile::Light => {
+                cfg.theme = ThemeMode::Light;
+                cfg.accent_color = AccentColor::Blue;
+                cfg.icon_size = 52.0;
+                cfg.transparency = 0.78;
+                cfg.menubar_opacity = 0.88;
+                cfg.corner_style = CornerStyle::Rounded;
+                cfg.dot_style = DotStyle::Dot;
+                cfg.widget_opacity = 0.88;
+            }
+            AppearanceProfile::Professional => {
+                cfg.theme = ThemeMode::Dark;
+                cfg.accent_color = AccentColor::Graphite;
+                cfg.icon_size = 48.0;
+                cfg.icon_spacing_scale = 1.05;
+                cfg.transparency = 0.86;
+                cfg.corner_style = CornerStyle::Sharp;
+                cfg.dot_style = DotStyle::Line;
+                cfg.animation_speed = AnimationSpeed::Fast;
+                cfg.show_separators = true;
+                cfg.show_desktop_widget = true;
+                cfg.widget_style = WidgetStyle::Compact;
+            }
+            AppearanceProfile::Transparent => {
+                cfg.theme = ThemeMode::Auto;
+                cfg.accent_color = AccentColor::Purple;
+                cfg.transparency = 0.34;
+                cfg.menubar_opacity = 0.52;
+                cfg.widget_opacity = 0.56;
+                cfg.corner_style = CornerStyle::Pill;
+                cfg.dot_style = DotStyle::Glow;
+                cfg.magnification_enabled = true;
+                cfg.magnification_intensity = 1.65;
+            }
+            AppearanceProfile::Compact => {
+                cfg.icon_size = 38.0;
+                cfg.icon_spacing_scale = 0.75;
+                cfg.screen_margin = 4.0;
+                cfg.corner_style = CornerStyle::Rounded;
+                cfg.dot_style = DotStyle::Pill;
+                cfg.magnification_enabled = true;
+                cfg.magnification_intensity = 1.45;
+                cfg.widget_style = WidgetStyle::Minimal;
+            }
+        }
+        cfg.appearance_profile = self;
+        cfg.sanitize();
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
 pub enum WidgetStyle {
     #[default]
     Full,
@@ -248,8 +361,12 @@ pub enum MonitorTarget {
     #[default]
     Primary,
     All,
-    Index { index: usize },
-    Device { name: String },
+    Index {
+        index: usize,
+    },
+    Device {
+        name: String,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -391,6 +508,17 @@ pub struct DockConfig {
     pub widget_opacity: f32,
     pub widget_x: Option<i32>,
     pub widget_y: Option<i32>,
+    /// Active appearance profile preset (reuses canonical fields above).
+    pub appearance_profile: AppearanceProfile,
+    /// Focus Mode: hide Dock multi-window red badges while Focus Timer is active.
+    pub focus_suppress_badges: bool,
+    /// Hot Corner dwell delay (ms) to prevent accidental corner triggers.
+    pub hot_corner_delay_ms: u32,
+    /// Local-only Clipboard Manager settings (zero network, disabled when off).
+    pub clipboard_history_enabled: bool,
+    pub clipboard_max_entries: usize,
+    pub clipboard_skip_sensitive: bool,
+    pub clipboard_clear_on_exit: bool,
     /// User's pinned applications.
     pub pinned_apps: Vec<PinnedApp>,
 }
@@ -398,7 +526,7 @@ pub struct DockConfig {
 impl Default for DockConfig {
     fn default() -> Self {
         Self {
-            schema_version: 3,
+            schema_version: 4,
             position: DockPosition::Bottom,
             icon_size: 52.0,
             icon_spacing_scale: 1.0,
@@ -464,6 +592,13 @@ impl Default for DockConfig {
             widget_opacity: 0.82,
             widget_x: None,
             widget_y: None,
+            appearance_profile: AppearanceProfile::Custom,
+            focus_suppress_badges: true,
+            hot_corner_delay_ms: 250,
+            clipboard_history_enabled: true,
+            clipboard_max_entries: 30,
+            clipboard_skip_sensitive: true,
+            clipboard_clear_on_exit: false,
             pinned_apps: Vec::new(),
         }
     }
@@ -481,5 +616,7 @@ impl DockConfig {
         self.widget_opacity = self.widget_opacity.clamp(0.35, 0.96);
         self.notification_duration_secs = self.notification_duration_secs.clamp(2, 10);
         self.focus_timer_minutes = self.focus_timer_minutes.clamp(5, 90);
+        self.hot_corner_delay_ms = self.hot_corner_delay_ms.clamp(0, 1500);
+        self.clipboard_max_entries = self.clipboard_max_entries.clamp(5, 100);
     }
 }

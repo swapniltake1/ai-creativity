@@ -14,17 +14,16 @@ use windows::Win32::Graphics::Direct2D::{
 use windows::Win32::Graphics::DirectWrite::{
     DWriteCreateFactory, IDWriteFactory, IDWriteTextFormat, DWRITE_FACTORY_TYPE_SHARED,
     DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT_MEDIUM,
-    DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_MEASURING_MODE_NATURAL,
-    DWRITE_PARAGRAPH_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_CENTER,
-    DWRITE_TEXT_ALIGNMENT_TRAILING,
+    DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_MEASURING_MODE_NATURAL, DWRITE_PARAGRAPH_ALIGNMENT_CENTER,
+    DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_TRAILING,
 };
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 use windows::Win32::Graphics::Gdi::{
     CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, SelectObject, AC_SRC_ALPHA,
-    AC_SRC_OVER, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, BLENDFUNCTION, DIB_RGB_COLORS, HBITMAP,
-    HDC,
+    AC_SRC_OVER, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, BLENDFUNCTION, DIB_RGB_COLORS, HBITMAP, HDC,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::UI::Controls::WM_MOUSELEAVE;
 use windows::Win32::UI::Input::KeyboardAndMouse::{TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT};
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, GetWindowLongPtrW, LoadCursorW, PostMessageW,
@@ -32,7 +31,6 @@ use windows::Win32::UI::WindowsAndMessaging::{
     SW_HIDE, SW_SHOWNA, ULW_ALPHA, WM_APP, WM_LBUTTONUP, WM_MOUSEMOVE, WM_RBUTTONUP, WNDCLASSW,
     WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
-use windows::Win32::UI::Controls::WM_MOUSELEAVE;
 
 use crate::dock::renderer::{color, is_dark_theme};
 use crate::models::{DockConfig, MonitorInfo};
@@ -144,9 +142,24 @@ impl StatusTrayPill {
             };
             let rt = d2d_factory.CreateDCRenderTarget(&props).ok()?;
 
-            let fmt_time = make_fmt(&dwrite_factory, 11.8, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_TRAILING)?;
-            let fmt_date = make_fmt(&dwrite_factory, 9.8, DWRITE_FONT_WEIGHT_MEDIUM, DWRITE_TEXT_ALIGNMENT_TRAILING)?;
-            let fmt_pct = make_fmt(&dwrite_factory, 10.2, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_CENTER)?;
+            let fmt_time = make_fmt(
+                &dwrite_factory,
+                11.8,
+                DWRITE_FONT_WEIGHT_SEMI_BOLD,
+                DWRITE_TEXT_ALIGNMENT_TRAILING,
+            )?;
+            let fmt_date = make_fmt(
+                &dwrite_factory,
+                9.8,
+                DWRITE_FONT_WEIGHT_MEDIUM,
+                DWRITE_TEXT_ALIGNMENT_TRAILING,
+            )?;
+            let fmt_pct = make_fmt(
+                &dwrite_factory,
+                10.2,
+                DWRITE_FONT_WEIGHT_SEMI_BOLD,
+                DWRITE_TEXT_ALIGNMENT_CENTER,
+            )?;
 
             let mem_dc = CreateCompatibleDC(None);
 
@@ -201,11 +214,14 @@ impl StatusTrayPill {
         }
 
         let has_battery = self.status.battery_percent.is_some();
-        let time_str = self.status.formatted_clock(cfg.clock_format_24h, cfg.show_clock_seconds, false);
+        let time_str =
+            self.status
+                .formatted_clock(cfg.clock_format_24h, cfg.show_clock_seconds, false);
         let clk_w: f32 = (time_str.chars().count() as f32 * 7.2 + 12.0).clamp(58.0, 86.0);
         let wifi_w: f32 = 30.0;
         let bat_w: f32 = if has_battery { 54.0 } else { 0.0 };
-        let pill_w: f32 = 10.0 + wifi_w + (if has_battery { 4.0 + bat_w } else { 0.0 }) + 10.0 + clk_w + 10.0;
+        let pill_w: f32 =
+            10.0 + wifi_w + (if has_battery { 4.0 + bat_w } else { 0.0 }) + 10.0 + clk_w + 10.0;
         self.width_dip = pill_w;
 
         let surf_w_dip = pill_w + SHADOW_PAD * 2.0;
@@ -263,7 +279,11 @@ impl StatusTrayPill {
         unsafe {
             let hover_section = {
                 let ptr = GetWindowLongPtrW(self.hwnd, GWLP_USERDATA) as *const PillCallbackCtx;
-                if !ptr.is_null() { (*ptr).hover_section } else { None }
+                if !ptr.is_null() {
+                    (*ptr).hover_section
+                } else {
+                    None
+                }
             };
 
             if self.rt.BindDC(self.mem_dc, &rc).is_err() {
@@ -286,7 +306,10 @@ impl StatusTrayPill {
                     radiusX: 16.0 + sp,
                     radiusY: 16.0 + sp,
                 };
-                if let Ok(b) = self.rt.CreateSolidColorBrush(&color(0.0, 0.0, 0.0, sh_base * (1.0 - i as f32 / 5.5)), None) {
+                if let Ok(b) = self.rt.CreateSolidColorBrush(
+                    &color(0.0, 0.0, 0.0, sh_base * (1.0 - i as f32 / 5.5)),
+                    None,
+                ) {
                     self.rt.FillRoundedRectangle(&sh_rr, &b);
                 }
             }
@@ -305,19 +328,40 @@ impl StatusTrayPill {
             // Smooth vertical sheen matching Dock shelf.
             let stops = if is_dark {
                 [
-                    D2D1_GRADIENT_STOP { position: 0.0, color: color(1.0, 1.0, 1.0, 0.11) },
-                    D2D1_GRADIENT_STOP { position: 1.0, color: color(0.0, 0.0, 0.0, 0.08) },
+                    D2D1_GRADIENT_STOP {
+                        position: 0.0,
+                        color: color(1.0, 1.0, 1.0, 0.11),
+                    },
+                    D2D1_GRADIENT_STOP {
+                        position: 1.0,
+                        color: color(0.0, 0.0, 0.0, 0.08),
+                    },
                 ]
             } else {
                 [
-                    D2D1_GRADIENT_STOP { position: 0.0, color: color(1.0, 1.0, 1.0, 0.36) },
-                    D2D1_GRADIENT_STOP { position: 1.0, color: color(0.0, 0.0, 0.0, 0.04) },
+                    D2D1_GRADIENT_STOP {
+                        position: 0.0,
+                        color: color(1.0, 1.0, 1.0, 0.36),
+                    },
+                    D2D1_GRADIENT_STOP {
+                        position: 1.0,
+                        color: color(0.0, 0.0, 0.0, 0.04),
+                    },
                 ]
             };
-            if let Ok(sc) = self.rt.CreateGradientStopCollection(&stops, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP) {
+            if let Ok(sc) =
+                self.rt
+                    .CreateGradientStopCollection(&stops, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP)
+            {
                 let lg = D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES {
-                    startPoint: D2D_POINT_2F { x: rr.rect.left, y: rr.rect.top },
-                    endPoint: D2D_POINT_2F { x: rr.rect.left, y: rr.rect.bottom },
+                    startPoint: D2D_POINT_2F {
+                        x: rr.rect.left,
+                        y: rr.rect.top,
+                    },
+                    endPoint: D2D_POINT_2F {
+                        x: rr.rect.left,
+                        y: rr.rect.bottom,
+                    },
                 };
                 if let Ok(gb) = self.rt.CreateLinearGradientBrush(&lg, None, &sc) {
                     self.rt.FillRoundedRectangle(&rr, &gb);
@@ -357,8 +401,14 @@ impl StatusTrayPill {
             // Thin divider before Time
             if let Ok(div) = self.rt.CreateSolidColorBrush(&border_col, None) {
                 self.rt.DrawLine(
-                    D2D_POINT_2F { x: x + 1.0, y: py0 + 11.0 },
-                    D2D_POINT_2F { x: x + 1.0, y: py0 + PILL_H - 11.0 },
+                    D2D_POINT_2F {
+                        x: x + 1.0,
+                        y: py0 + 11.0,
+                    },
+                    D2D_POINT_2F {
+                        x: x + 1.0,
+                        y: py0 + PILL_H - 11.0,
+                    },
                     &div,
                     1.0,
                     None,
@@ -374,14 +424,24 @@ impl StatusTrayPill {
                 draw_str(
                     &self.rt,
                     &time_str,
-                    D2D_RECT_F { left: x, top: py0 + 5.0, right: x + clk_w, bottom: py0 + 24.0 },
+                    D2D_RECT_F {
+                        left: x,
+                        top: py0 + 5.0,
+                        right: x + clk_w,
+                        bottom: py0 + 24.0,
+                    },
                     &self.fmt_time,
                     fg,
                 );
                 draw_str(
                     &self.rt,
                     &self.status.date_text,
-                    D2D_RECT_F { left: x, top: py0 + 21.0, right: x + clk_w, bottom: py0 + 38.0 },
+                    D2D_RECT_F {
+                        left: x,
+                        top: py0 + 21.0,
+                        right: x + clk_w,
+                        bottom: py0 + 38.0,
+                    },
                     &self.fmt_date,
                     fg_muted,
                 );
@@ -389,7 +449,12 @@ impl StatusTrayPill {
                 draw_str(
                     &self.rt,
                     &time_str,
-                    D2D_RECT_F { left: x, top: py0, right: x + clk_w, bottom: py0 + PILL_H },
+                    D2D_RECT_F {
+                        left: x,
+                        top: py0,
+                        right: x + clk_w,
+                        bottom: py0 + PILL_H,
+                    },
                     &self.fmt_time,
                     fg,
                 );
@@ -414,7 +479,10 @@ impl StatusTrayPill {
 
             let dst_pt = POINT { x: win_x, y: win_y };
             let src_pt = POINT { x: 0, y: 0 };
-            let sz = SIZE { cx: phys_w, cy: phys_h };
+            let sz = SIZE {
+                cx: phys_w,
+                cy: phys_h,
+            };
             let blend = BLENDFUNCTION {
                 BlendOp: AC_SRC_OVER as u8,
                 BlendFlags: 0,
@@ -513,10 +581,19 @@ impl StatusTrayPill {
             }
         }
         if !connected {
-            if let Ok(rb) = self.rt.CreateSolidColorBrush(&color(0.92, 0.28, 0.28, 0.95), None) {
+            if let Ok(rb) = self
+                .rt
+                .CreateSolidColorBrush(&color(0.92, 0.28, 0.28, 0.95), None)
+            {
                 self.rt.DrawLine(
-                    D2D_POINT_2F { x: cx - 7.0, y: cy + 6.5 },
-                    D2D_POINT_2F { x: cx + 7.0, y: cy - 6.5 },
+                    D2D_POINT_2F {
+                        x: cx - 7.0,
+                        y: cy + 6.5,
+                    },
+                    D2D_POINT_2F {
+                        x: cx + 7.0,
+                        y: cy - 6.5,
+                    },
                     &rb,
                     1.6,
                     None,
@@ -525,7 +602,15 @@ impl StatusTrayPill {
         }
     }
 
-    unsafe fn draw_battery_icon(&self, x: f32, cy: f32, pct: u32, charging: bool, fg: D2D1_COLOR_F, is_dark: bool) {
+    unsafe fn draw_battery_icon(
+        &self,
+        x: f32,
+        cy: f32,
+        pct: u32,
+        charging: bool,
+        fg: D2D1_COLOR_F,
+        is_dark: bool,
+    ) {
         let bw = 20.0;
         let bh = 11.0;
         let bx = x;
@@ -628,7 +713,8 @@ impl StatusTrayPill {
                 ..Default::default()
             };
             let mut bits: *mut core::ffi::c_void = std::ptr::null_mut();
-            if let Ok(hbm) = CreateDIBSection(self.mem_dc, &bmi, DIB_RGB_COLORS, &mut bits, None, 0) {
+            if let Ok(hbm) = CreateDIBSection(self.mem_dc, &bmi, DIB_RGB_COLORS, &mut bits, None, 0)
+            {
                 SelectObject(self.mem_dc, hbm);
                 self.dib = hbm;
                 self.dib_w = w;
@@ -711,19 +797,38 @@ unsafe extern "system" fn pill_wndproc(
                     PillSection::Battery => PILL_CMD_BATTERY,
                     PillSection::Clock => PILL_CMD_CLOCK,
                 };
-                let _ = PostMessageW(ctx.dock_hwnd, WM_MACDOCK_STATUS_MENU, WPARAM(cmd), LPARAM(0));
+                let _ = PostMessageW(
+                    ctx.dock_hwnd,
+                    WM_MACDOCK_STATUS_MENU,
+                    WPARAM(cmd),
+                    LPARAM(0),
+                );
             }
             LRESULT(0)
         }
         0x020A => {
             // WM_MOUSEWHEEL on right-side pill adjusts system volume smoothly.
             let delta = ((wparam.0 >> 16) as u16) as i16;
-            let cmd = if delta > 0 { PILL_CMD_VOL_UP } else { PILL_CMD_VOL_DOWN };
-            let _ = PostMessageW(ctx.dock_hwnd, WM_MACDOCK_STATUS_MENU, WPARAM(cmd), LPARAM(0));
+            let cmd = if delta > 0 {
+                PILL_CMD_VOL_UP
+            } else {
+                PILL_CMD_VOL_DOWN
+            };
+            let _ = PostMessageW(
+                ctx.dock_hwnd,
+                WM_MACDOCK_STATUS_MENU,
+                WPARAM(cmd),
+                LPARAM(0),
+            );
             LRESULT(0)
         }
         WM_RBUTTONUP => {
-            let _ = PostMessageW(ctx.dock_hwnd, WM_MACDOCK_STATUS_MENU, WPARAM(PILL_CMD_MENU), LPARAM(0));
+            let _ = PostMessageW(
+                ctx.dock_hwnd,
+                WM_MACDOCK_STATUS_MENU,
+                WPARAM(PILL_CMD_MENU),
+                LPARAM(0),
+            );
             LRESULT(0)
         }
         _ => DefWindowProcW(hwnd, msg, wparam, lparam),

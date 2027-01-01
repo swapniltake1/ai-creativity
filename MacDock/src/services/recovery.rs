@@ -82,7 +82,9 @@ pub fn restore_taskbar_safely() -> bool {
     tracing::info!("Executing safe Windows taskbar restoration");
     let mut visible = taskbar::restore_native_taskbar();
     if !visible {
-        tracing::warn!("Primary taskbar not yet visible after first restore attempt; retrying once");
+        tracing::warn!(
+            "Primary taskbar not yet visible after first restore attempt; retrying once"
+        );
         std::thread::sleep(std::time::Duration::from_millis(80));
         visible = taskbar::restore_native_taskbar();
     }

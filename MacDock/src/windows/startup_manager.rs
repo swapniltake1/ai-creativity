@@ -16,7 +16,15 @@ const VALUE_NAME: PCWSTR = w!("MacDock");
 pub fn is_startup_enabled() -> bool {
     let has_run_entry = unsafe {
         let mut hkey = HKEY::default();
-        if RegOpenKeyExW(HKEY_CURRENT_USER, RUN_KEY_PATH, 0, KEY_QUERY_VALUE, &mut hkey).is_ok() {
+        if RegOpenKeyExW(
+            HKEY_CURRENT_USER,
+            RUN_KEY_PATH,
+            0,
+            KEY_QUERY_VALUE,
+            &mut hkey,
+        )
+        .is_ok()
+        {
             let mut size: u32 = 0;
             let res = RegQueryValueExW(hkey, VALUE_NAME, None, None, None, Some(&mut size));
             let _ = RegCloseKey(hkey);
@@ -109,7 +117,13 @@ pub fn enable_startup(exe_path: &Path) -> Result<(), String> {
         .is_ok()
         {
             let enabled_bytes: [u8; 12] = [0x02, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
-            let _ = RegSetValueExW(approved_key, VALUE_NAME, 0, REG_BINARY, Some(&enabled_bytes));
+            let _ = RegSetValueExW(
+                approved_key,
+                VALUE_NAME,
+                0,
+                REG_BINARY,
+                Some(&enabled_bytes),
+            );
             let _ = RegCloseKey(approved_key);
         }
     }
@@ -165,7 +179,15 @@ pub fn sync_startup(enabled: bool) -> Result<(), String> {
 pub fn current_startup_command() -> Option<String> {
     unsafe {
         let mut hkey = HKEY::default();
-        if RegOpenKeyExW(HKEY_CURRENT_USER, RUN_KEY_PATH, 0, KEY_QUERY_VALUE, &mut hkey).is_err() {
+        if RegOpenKeyExW(
+            HKEY_CURRENT_USER,
+            RUN_KEY_PATH,
+            0,
+            KEY_QUERY_VALUE,
+            &mut hkey,
+        )
+        .is_err()
+        {
             return None;
         }
         let mut size: u32 = 0;

@@ -19,8 +19,7 @@ use windows::Win32::Graphics::DirectWrite::{
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 use windows::Win32::Graphics::Gdi::{
     CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, SelectObject, AC_SRC_ALPHA,
-    AC_SRC_OVER, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, BLENDFUNCTION, DIB_RGB_COLORS, HBITMAP,
-    HDC,
+    AC_SRC_OVER, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, BLENDFUNCTION, DIB_RGB_COLORS, HBITMAP, HDC,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Controls::WM_MOUSELEAVE;
@@ -167,8 +166,7 @@ impl MacMenuBar {
 
             let d2d: ID2D1Factory =
                 D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None).ok()?;
-            let dwrite: IDWriteFactory =
-                DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED).ok()?;
+            let dwrite: IDWriteFactory = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED).ok()?;
             let props = D2D1_RENDER_TARGET_PROPERTIES {
                 r#type: D2D1_RENDER_TARGET_TYPE_SOFTWARE,
                 pixelFormat: D2D1_PIXEL_FORMAT {
@@ -182,9 +180,24 @@ impl MacMenuBar {
             };
             let rt = d2d.CreateDCRenderTarget(&props).ok()?;
 
-            let fmt_bold = make_fmt(&dwrite, 13.0, DWRITE_FONT_WEIGHT_BOLD, DWRITE_TEXT_ALIGNMENT_LEADING)?;
-            let fmt_menu = make_fmt(&dwrite, 12.8, DWRITE_FONT_WEIGHT_MEDIUM, DWRITE_TEXT_ALIGNMENT_LEADING)?;
-            let fmt_clock = make_fmt(&dwrite, 12.6, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_TRAILING)?;
+            let fmt_bold = make_fmt(
+                &dwrite,
+                13.0,
+                DWRITE_FONT_WEIGHT_BOLD,
+                DWRITE_TEXT_ALIGNMENT_LEADING,
+            )?;
+            let fmt_menu = make_fmt(
+                &dwrite,
+                12.8,
+                DWRITE_FONT_WEIGHT_MEDIUM,
+                DWRITE_TEXT_ALIGNMENT_LEADING,
+            )?;
+            let fmt_clock = make_fmt(
+                &dwrite,
+                12.6,
+                DWRITE_FONT_WEIGHT_SEMI_BOLD,
+                DWRITE_TEXT_ALIGNMENT_TRAILING,
+            )?;
 
             let mem_dc = CreateCompatibleDC(None);
 
@@ -378,7 +391,11 @@ impl MacMenuBar {
         unsafe {
             let hover = {
                 let ptr = GetWindowLongPtrW(self.hwnd, GWLP_USERDATA) as *const MenuBarCtx;
-                if !ptr.is_null() { (*ptr).hover } else { None }
+                if !ptr.is_null() {
+                    (*ptr).hover
+                } else {
+                    None
+                }
             };
 
             let rc = RECT {
@@ -408,8 +425,14 @@ impl MacMenuBar {
             // Subtle bottom 1px hairline.
             if let Ok(lb) = self.rt.CreateSolidColorBrush(&hairline, None) {
                 self.rt.DrawLine(
-                    D2D_POINT_2F { x: 0.0, y: MENUBAR_HEIGHT_DIP - 0.5 },
-                    D2D_POINT_2F { x: w_dip, y: MENUBAR_HEIGHT_DIP - 0.5 },
+                    D2D_POINT_2F {
+                        x: 0.0,
+                        y: MENUBAR_HEIGHT_DIP - 0.5,
+                    },
+                    D2D_POINT_2F {
+                        x: w_dip,
+                        y: MENUBAR_HEIGHT_DIP - 0.5,
+                    },
                     &lb,
                     1.0,
                     None,
@@ -425,16 +448,32 @@ impl MacMenuBar {
                 self.draw_hover(x, logo_w, hover_bg);
             }
             self.draw_logo_mark(x + logo_w * 0.5, cy, fg);
-            items.push(HitItem { x0: x, x1: x + logo_w, zone: MenuZone::Logo });
+            items.push(HitItem {
+                x0: x,
+                x1: x + logo_w,
+                zone: MenuZone::Logo,
+            });
             x += logo_w + 4.0;
 
             // Left 2: Active application name (bold, like "Finder" / "Messages" / "Chrome").
-            let app_w = (self.active_app_name.chars().count() as f32 * 7.8 + 16.0).clamp(52.0, 210.0);
+            let app_w =
+                (self.active_app_name.chars().count() as f32 * 7.8 + 16.0).clamp(52.0, 210.0);
             if hover == Some(MenuZone::AppName) {
                 self.draw_hover(x, app_w, hover_bg);
             }
-            draw_text(&self.rt, &self.active_app_name, x + 8.0, app_w - 12.0, &self.fmt_bold, fg);
-            items.push(HitItem { x0: x, x1: x + app_w, zone: MenuZone::AppName });
+            draw_text(
+                &self.rt,
+                &self.active_app_name,
+                x + 8.0,
+                app_w - 12.0,
+                &self.fmt_bold,
+                fg,
+            );
+            items.push(HitItem {
+                x0: x,
+                x1: x + app_w,
+                zone: MenuZone::AppName,
+            });
             x += app_w + 2.0;
 
             // Left 3: macOS menu labels (File, Edit, View, Window, Help) — customizable!
@@ -451,7 +490,11 @@ impl MacMenuBar {
                         self.draw_hover(x, mw, hover_bg);
                     }
                     draw_text(&self.rt, lbl, x + 8.0, mw - 12.0, &self.fmt_menu, fg);
-                    items.push(HitItem { x0: x, x1: x + mw, zone });
+                    items.push(HitItem {
+                        x0: x,
+                        x1: x + mw,
+                        zone,
+                    });
                     x += mw;
                 }
             }
@@ -470,8 +513,19 @@ impl MacMenuBar {
             if hover == Some(MenuZone::Clock) {
                 self.draw_hover(rx, clk_w, hover_bg);
             }
-            draw_text(&self.rt, &clock_str, rx + 4.0, clk_w - 10.0, &self.fmt_clock, fg);
-            items.push(HitItem { x0: rx, x1: rx + clk_w, zone: MenuZone::Clock });
+            draw_text(
+                &self.rt,
+                &clock_str,
+                rx + 4.0,
+                clk_w - 10.0,
+                &self.fmt_clock,
+                fg,
+            );
+            items.push(HitItem {
+                x0: rx,
+                x1: rx + clk_w,
+                zone: MenuZone::Clock,
+            });
             rx -= 2.0;
 
             // Right 1.5: Notification Center bell icon (with accent unread dot!).
@@ -482,7 +536,11 @@ impl MacMenuBar {
                     self.draw_hover(rx, bl_w, hover_bg);
                 }
                 self.draw_bell_icon(rx + bl_w * 0.5, cy, fg, self.unread_notifs > 0, accent);
-                items.push(HitItem { x0: rx, x1: rx + bl_w, zone: MenuZone::Notifications });
+                items.push(HitItem {
+                    x0: rx,
+                    x1: rx + bl_w,
+                    zone: MenuZone::Notifications,
+                });
                 rx -= 2.0;
             }
 
@@ -493,7 +551,11 @@ impl MacMenuBar {
                 self.draw_hover(rx, cc_w, hover_bg);
             }
             self.draw_control_center_icon(rx + cc_w * 0.5, cy, fg);
-            items.push(HitItem { x0: rx, x1: rx + cc_w, zone: MenuZone::ControlCenter });
+            items.push(HitItem {
+                x0: rx,
+                x1: rx + cc_w,
+                zone: MenuZone::ControlCenter,
+            });
             rx -= 4.0;
 
             // Right 3: Spotlight magnifying glass.
@@ -504,7 +566,11 @@ impl MacMenuBar {
                     self.draw_hover(rx, sp_w, hover_bg);
                 }
                 self.draw_search_icon(rx + sp_w * 0.5, cy, fg);
-                items.push(HitItem { x0: rx, x1: rx + sp_w, zone: MenuZone::Search });
+                items.push(HitItem {
+                    x0: rx,
+                    x1: rx + sp_w,
+                    zone: MenuZone::Search,
+                });
                 rx -= 4.0;
             }
 
@@ -516,7 +582,11 @@ impl MacMenuBar {
                     self.draw_hover(rx, wf_w, hover_bg);
                 }
                 self.draw_wifi_icon(rx + wf_w * 0.5, cy, fg, fg_muted);
-                items.push(HitItem { x0: rx, x1: rx + wf_w, zone: MenuZone::Wifi });
+                items.push(HitItem {
+                    x0: rx,
+                    x1: rx + wf_w,
+                    zone: MenuZone::Wifi,
+                });
                 rx -= 4.0;
             }
 
@@ -528,8 +598,19 @@ impl MacMenuBar {
                     if hover == Some(MenuZone::Battery) {
                         self.draw_hover(rx, bat_w, hover_bg);
                     }
-                    self.draw_battery_icon(rx + 5.0, cy, pct, self.status.battery_charging, fg, is_dark);
-                    items.push(HitItem { x0: rx, x1: rx + bat_w, zone: MenuZone::Battery });
+                    self.draw_battery_icon(
+                        rx + 5.0,
+                        cy,
+                        pct,
+                        self.status.battery_charging,
+                        fg,
+                        is_dark,
+                    );
+                    items.push(HitItem {
+                        x0: rx,
+                        x1: rx + bat_w,
+                        zone: MenuZone::Battery,
+                    });
                     rx -= 4.0;
                 }
             }
@@ -541,10 +622,18 @@ impl MacMenuBar {
                 let ftxt = format!("● {:02}:{:02}", mins, secs);
                 let fw = 64.0;
                 rx -= fw;
-                if let Ok(fb) = self.rt.CreateSolidColorBrush(&color(ar, ag, ab, 0.22), None) {
+                if let Ok(fb) = self
+                    .rt
+                    .CreateSolidColorBrush(&color(ar, ag, ab, 0.22), None)
+                {
                     self.rt.FillRoundedRectangle(
                         &D2D1_ROUNDED_RECT {
-                            rect: D2D_RECT_F { left: rx, top: 4.0, right: rx + fw, bottom: MENUBAR_HEIGHT_DIP - 4.0 },
+                            rect: D2D_RECT_F {
+                                left: rx,
+                                top: 4.0,
+                                right: rx + fw,
+                                bottom: MENUBAR_HEIGHT_DIP - 4.0,
+                            },
                             radiusX: 9.0,
                             radiusY: 9.0,
                         },
@@ -552,7 +641,11 @@ impl MacMenuBar {
                     );
                 }
                 draw_text(&self.rt, &ftxt, rx + 4.0, fw - 8.0, &self.fmt_clock, accent);
-                items.push(HitItem { x0: rx, x1: rx + fw, zone: MenuZone::FocusPill });
+                items.push(HitItem {
+                    x0: rx,
+                    x1: rx + fw,
+                    zone: MenuZone::FocusPill,
+                });
                 rx -= 6.0;
             }
 
@@ -568,13 +661,28 @@ impl MacMenuBar {
                 if hover == Some(MenuZone::SysStats) {
                     self.draw_hover(rx, sw, hover_bg);
                 }
-                draw_text(&self.rt, &sys_txt, rx + 2.0, sw - 6.0, &self.fmt_clock, fg_muted);
-                items.push(HitItem { x0: rx, x1: rx + sw, zone: MenuZone::SysStats });
+                draw_text(
+                    &self.rt,
+                    &sys_txt,
+                    rx + 2.0,
+                    sw - 6.0,
+                    &self.fmt_clock,
+                    fg_muted,
+                );
+                items.push(HitItem {
+                    x0: rx,
+                    x1: rx + sw,
+                    zone: MenuZone::SysStats,
+                });
             } else if self.keep_awake_on {
                 let cw = 26.0;
                 rx -= cw;
                 draw_text(&self.rt, "☕", rx + 2.0, cw - 4.0, &self.fmt_clock, accent);
-                items.push(HitItem { x0: rx, x1: rx + cw, zone: MenuZone::ControlCenter });
+                items.push(HitItem {
+                    x0: rx,
+                    x1: rx + cw,
+                    zone: MenuZone::ControlCenter,
+                });
             }
 
             let _ = self.rt.EndDraw(None, None);
@@ -641,7 +749,12 @@ impl MacMenuBar {
         if let Ok(b) = self.rt.CreateSolidColorBrush(&fg, None) {
             let s = 5.4_f32;
             let gap = 1.6_f32;
-            for (dx, dy) in [(-s - gap * 0.5, -s - gap * 0.5), (gap * 0.5, -s - gap * 0.5), (-s - gap * 0.5, gap * 0.5), (gap * 0.5, gap * 0.5)] {
+            for (dx, dy) in [
+                (-s - gap * 0.5, -s - gap * 0.5),
+                (gap * 0.5, -s - gap * 0.5),
+                (-s - gap * 0.5, gap * 0.5),
+                (gap * 0.5, gap * 0.5),
+            ] {
                 self.rt.FillRoundedRectangle(
                     &D2D1_ROUNDED_RECT {
                         rect: D2D_RECT_F {
@@ -676,7 +789,10 @@ impl MacMenuBar {
             self.rt.DrawRoundedRectangle(&top_rr, &b, 1.15, None);
             self.rt.FillEllipse(
                 &D2D1_ELLIPSE {
-                    point: D2D_POINT_2F { x: cx - 4.3, y: cy - 3.5 },
+                    point: D2D_POINT_2F {
+                        x: cx - 4.3,
+                        y: cy - 3.5,
+                    },
                     radiusX: 1.9,
                     radiusY: 1.9,
                 },
@@ -696,7 +812,10 @@ impl MacMenuBar {
             self.rt.DrawRoundedRectangle(&bot_rr, &b, 1.15, None);
             self.rt.FillEllipse(
                 &D2D1_ELLIPSE {
-                    point: D2D_POINT_2F { x: cx + 4.3, y: cy + 3.5 },
+                    point: D2D_POINT_2F {
+                        x: cx + 4.3,
+                        y: cy + 3.5,
+                    },
                     radiusX: 1.9,
                     radiusY: 1.9,
                 },
@@ -709,7 +828,10 @@ impl MacMenuBar {
         if let Ok(b) = self.rt.CreateSolidColorBrush(&fg, None) {
             self.rt.DrawEllipse(
                 &D2D1_ELLIPSE {
-                    point: D2D_POINT_2F { x: cx - 1.5, y: cy - 1.5 },
+                    point: D2D_POINT_2F {
+                        x: cx - 1.5,
+                        y: cy - 1.5,
+                    },
                     radiusX: 5.0,
                     radiusY: 5.0,
                 },
@@ -718,8 +840,14 @@ impl MacMenuBar {
                 None,
             );
             self.rt.DrawLine(
-                D2D_POINT_2F { x: cx + 2.2, y: cy + 2.2 },
-                D2D_POINT_2F { x: cx + 5.8, y: cy + 5.8 },
+                D2D_POINT_2F {
+                    x: cx + 2.2,
+                    y: cy + 2.2,
+                },
+                D2D_POINT_2F {
+                    x: cx + 5.8,
+                    y: cy + 5.8,
+                },
                 &b,
                 1.55,
                 None,
@@ -730,7 +858,15 @@ impl MacMenuBar {
     unsafe fn draw_wifi_icon(&self, cx: f32, cy: f32, fg: D2D1_COLOR_F, muted: D2D1_COLOR_F) {
         let connected = self.status.wifi_connected;
         let sig = self.status.wifi_signal;
-        let bars = if !connected { 0 } else if sig >= 70 { 3 } else if sig >= 35 { 2 } else { 1 };
+        let bars = if !connected {
+            0
+        } else if sig >= 70 {
+            3
+        } else if sig >= 35 {
+            2
+        } else {
+            1
+        };
         let dc = if connected { fg } else { muted };
         if let Ok(b) = self.rt.CreateSolidColorBrush(&dc, None) {
             self.rt.FillEllipse(
@@ -752,8 +888,14 @@ impl MacMenuBar {
                     let ang0 = a1 + (a0 - a1) * (s as f32 / segs as f32);
                     let ang1 = a1 + (a0 - a1) * ((s + 1) as f32 / segs as f32);
                     self.rt.DrawLine(
-                        D2D_POINT_2F { x: cx + ang0.cos() * rad, y: cy + 4.8 + ang0.sin() * rad },
-                        D2D_POINT_2F { x: cx + ang1.cos() * rad, y: cy + 4.8 + ang1.sin() * rad },
+                        D2D_POINT_2F {
+                            x: cx + ang0.cos() * rad,
+                            y: cy + 4.8 + ang0.sin() * rad,
+                        },
+                        D2D_POINT_2F {
+                            x: cx + ang1.cos() * rad,
+                            y: cy + 4.8 + ang1.sin() * rad,
+                        },
                         &b,
                         1.35,
                         None,
@@ -763,7 +905,14 @@ impl MacMenuBar {
         }
     }
 
-    unsafe fn draw_bell_icon(&self, cx: f32, cy: f32, fg: D2D1_COLOR_F, has_unread: bool, accent: D2D1_COLOR_F) {
+    unsafe fn draw_bell_icon(
+        &self,
+        cx: f32,
+        cy: f32,
+        fg: D2D1_COLOR_F,
+        has_unread: bool,
+        accent: D2D1_COLOR_F,
+    ) {
         if let Ok(b) = self.rt.CreateSolidColorBrush(&fg, None) {
             // Simple crisp bell dome + brim + clapper dot
             self.rt.DrawEllipse(
@@ -777,8 +926,14 @@ impl MacMenuBar {
                 None,
             );
             self.rt.DrawLine(
-                D2D_POINT_2F { x: cx - 6.0, y: cy + 3.4 },
-                D2D_POINT_2F { x: cx + 6.0, y: cy + 3.4 },
+                D2D_POINT_2F {
+                    x: cx - 6.0,
+                    y: cy + 3.4,
+                },
+                D2D_POINT_2F {
+                    x: cx + 6.0,
+                    y: cy + 3.4,
+                },
                 &b,
                 1.4,
                 None,
@@ -796,7 +951,10 @@ impl MacMenuBar {
             if let Ok(dot) = self.rt.CreateSolidColorBrush(&accent, None) {
                 self.rt.FillEllipse(
                     &D2D1_ELLIPSE {
-                        point: D2D_POINT_2F { x: cx + 5.2, y: cy - 5.2 },
+                        point: D2D_POINT_2F {
+                            x: cx + 5.2,
+                            y: cy - 5.2,
+                        },
                         radiusX: 3.0,
                         radiusY: 3.0,
                     },
@@ -806,15 +964,32 @@ impl MacMenuBar {
         }
     }
 
-    unsafe fn draw_battery_icon(&self, x: f32, cy: f32, pct: u32, charging: bool, fg: D2D1_COLOR_F, is_dark: bool) {
+    unsafe fn draw_battery_icon(
+        &self,
+        x: f32,
+        cy: f32,
+        pct: u32,
+        charging: bool,
+        fg: D2D1_COLOR_F,
+        is_dark: bool,
+    ) {
         let bw = 21.0;
         let bh = 11.0;
         let by = cy - bh * 0.5;
-        let outline = if is_dark { color(1.0, 1.0, 1.0, 0.55) } else { color(0.08, 0.09, 0.12, 0.50) };
+        let outline = if is_dark {
+            color(1.0, 1.0, 1.0, 0.55)
+        } else {
+            color(0.08, 0.09, 0.12, 0.50)
+        };
         if let Ok(ob) = self.rt.CreateSolidColorBrush(&outline, None) {
             self.rt.DrawRoundedRectangle(
                 &D2D1_ROUNDED_RECT {
-                    rect: D2D_RECT_F { left: x, top: by, right: x + bw, bottom: by + bh },
+                    rect: D2D_RECT_F {
+                        left: x,
+                        top: by,
+                        right: x + bw,
+                        bottom: by + bh,
+                    },
                     radiusX: 2.8,
                     radiusY: 2.8,
                 },
@@ -823,7 +998,12 @@ impl MacMenuBar {
                 None,
             );
             self.rt.FillRectangle(
-                &D2D_RECT_F { left: x + bw + 1.0, top: cy - 2.2, right: x + bw + 2.5, bottom: cy + 2.2 },
+                &D2D_RECT_F {
+                    left: x + bw + 1.0,
+                    top: cy - 2.2,
+                    right: x + bw + 2.5,
+                    bottom: cy + 2.2,
+                },
                 &ob,
             );
         }
@@ -838,7 +1018,12 @@ impl MacMenuBar {
         if let Ok(fb) = self.rt.CreateSolidColorBrush(&fc, None) {
             self.rt.FillRoundedRectangle(
                 &D2D1_ROUNDED_RECT {
-                    rect: D2D_RECT_F { left: x + 1.8, top: by + 1.8, right: x + 1.8 + fw, bottom: by + bh - 1.8 },
+                    rect: D2D_RECT_F {
+                        left: x + 1.8,
+                        top: by + 1.8,
+                        right: x + 1.8 + fw,
+                        bottom: by + bh - 1.8,
+                    },
                     radiusX: 1.5,
                     radiusY: 1.5,
                 },
@@ -871,7 +1056,8 @@ impl MacMenuBar {
                 ..Default::default()
             };
             let mut bits: *mut core::ffi::c_void = std::ptr::null_mut();
-            if let Ok(hbm) = CreateDIBSection(self.mem_dc, &bmi, DIB_RGB_COLORS, &mut bits, None, 0) {
+            if let Ok(hbm) = CreateDIBSection(self.mem_dc, &bmi, DIB_RGB_COLORS, &mut bits, None, 0)
+            {
                 SelectObject(self.mem_dc, hbm);
                 self.dib = hbm;
                 self.dib_w = w;
@@ -930,62 +1116,120 @@ unsafe extern "system" fn menubar_wndproc(
                 }
             }
             let x = (lparam.0 as i16) as f32 / ctx.scale.max(1.0);
-            let next = ctx.items.iter().find(|it| x >= it.x0 && x <= it.x1).map(|it| it.zone);
+            let next = ctx
+                .items
+                .iter()
+                .find(|it| x >= it.x0 && x <= it.x1)
+                .map(|it| it.zone);
             if next != ctx.hover {
                 ctx.hover = next;
-                let _ = PostMessageW(ctx.dock_hwnd, WM_MACDOCK_MENUBAR_CMD, WPARAM(MB_CMD_REPAINT), LPARAM(0));
+                let _ = PostMessageW(
+                    ctx.dock_hwnd,
+                    WM_MACDOCK_MENUBAR_CMD,
+                    WPARAM(MB_CMD_REPAINT),
+                    LPARAM(0),
+                );
             }
             LRESULT(0)
         }
         WM_MOUSELEAVE => {
             ctx.tracking_leave = false;
             ctx.hover = None;
-            let _ = PostMessageW(ctx.dock_hwnd, WM_MACDOCK_MENUBAR_CMD, WPARAM(MB_CMD_REPAINT), LPARAM(0));
+            let _ = PostMessageW(
+                ctx.dock_hwnd,
+                WM_MACDOCK_MENUBAR_CMD,
+                WPARAM(MB_CMD_REPAINT),
+                LPARAM(0),
+            );
             LRESULT(0)
         }
         WM_LBUTTONUP => {
             let x = (lparam.0 as i16) as f32 / ctx.scale.max(1.0);
-            if let Some(hit) = ctx.items.iter().find(|it| x >= it.x0 && x <= it.x1).cloned() {
+            if let Some(hit) = ctx
+                .items
+                .iter()
+                .find(|it| x >= it.x0 && x <= it.x1)
+                .cloned()
+            {
                 let screen_x = ctx.bar_left_screen + (hit.x0 * ctx.scale) as i32;
                 let screen_y = ctx.bar_bottom_screen;
                 match hit.zone {
                     MenuZone::Logo | MenuZone::AppName => {
                         show_popup(hwnd, ctx.dock_hwnd, screen_x, screen_y, hit.zone);
                     }
-                    MenuZone::File | MenuZone::Edit | MenuZone::View | MenuZone::Window | MenuZone::Help => {
+                    MenuZone::File
+                    | MenuZone::Edit
+                    | MenuZone::View
+                    | MenuZone::Window
+                    | MenuZone::Help => {
                         show_popup(hwnd, ctx.dock_hwnd, screen_x, screen_y, hit.zone);
                     }
                     MenuZone::Battery => {
                         let right_px = ctx.bar_left_screen + (hit.x1 * ctx.scale) as i32;
                         let packed = ((screen_y as isize) << 16) | ((right_px as isize) & 0xFFFF);
-                        let _ = PostMessageW(ctx.dock_hwnd, WM_MACDOCK_MENUBAR_CMD, WPARAM(MB_CMD_OPEN_BATTERY), LPARAM(packed));
+                        let _ = PostMessageW(
+                            ctx.dock_hwnd,
+                            WM_MACDOCK_MENUBAR_CMD,
+                            WPARAM(MB_CMD_OPEN_BATTERY),
+                            LPARAM(packed),
+                        );
                     }
                     MenuZone::Wifi => {
                         let right_px = ctx.bar_left_screen + (hit.x1 * ctx.scale) as i32;
                         let packed = ((screen_y as isize) << 16) | ((right_px as isize) & 0xFFFF);
-                        let _ = PostMessageW(ctx.dock_hwnd, WM_MACDOCK_MENUBAR_CMD, WPARAM(MB_CMD_OPEN_WIFI), LPARAM(packed));
+                        let _ = PostMessageW(
+                            ctx.dock_hwnd,
+                            WM_MACDOCK_MENUBAR_CMD,
+                            WPARAM(MB_CMD_OPEN_WIFI),
+                            LPARAM(packed),
+                        );
                     }
                     MenuZone::ControlCenter => {
                         let right_px = ctx.bar_left_screen + (hit.x1 * ctx.scale) as i32;
                         let packed = ((screen_y as isize) << 16) | ((right_px as isize) & 0xFFFF);
-                        let _ = PostMessageW(ctx.dock_hwnd, WM_MACDOCK_MENUBAR_CMD, WPARAM(MB_CMD_OPEN_CC), LPARAM(packed));
+                        let _ = PostMessageW(
+                            ctx.dock_hwnd,
+                            WM_MACDOCK_MENUBAR_CMD,
+                            WPARAM(MB_CMD_OPEN_CC),
+                            LPARAM(packed),
+                        );
                     }
                     MenuZone::Search => {
-                        let _ = PostMessageW(ctx.dock_hwnd, WM_MACDOCK_MENUBAR_CMD, WPARAM(MB_CMD_OPEN_SPOTLIGHT), LPARAM(0));
+                        let _ = PostMessageW(
+                            ctx.dock_hwnd,
+                            WM_MACDOCK_MENUBAR_CMD,
+                            WPARAM(MB_CMD_OPEN_SPOTLIGHT),
+                            LPARAM(0),
+                        );
                     }
                     MenuZone::Clock => {
                         let right_px = ctx.bar_left_screen + (hit.x1 * ctx.scale) as i32;
                         let packed = ((screen_y as isize) << 16) | ((right_px as isize) & 0xFFFF);
-                        let _ = PostMessageW(ctx.dock_hwnd, WM_MACDOCK_MENUBAR_CMD, WPARAM(MB_CMD_OPEN_CALENDAR), LPARAM(packed));
+                        let _ = PostMessageW(
+                            ctx.dock_hwnd,
+                            WM_MACDOCK_MENUBAR_CMD,
+                            WPARAM(MB_CMD_OPEN_CALENDAR),
+                            LPARAM(packed),
+                        );
                     }
                     MenuZone::Notifications => {
-                        let _ = PostMessageW(ctx.dock_hwnd, WM_MACDOCK_MENUBAR_CMD, WPARAM(MB_CMD_OPEN_NOTIFS), LPARAM(0));
+                        let _ = PostMessageW(
+                            ctx.dock_hwnd,
+                            WM_MACDOCK_MENUBAR_CMD,
+                            WPARAM(MB_CMD_OPEN_NOTIFS),
+                            LPARAM(0),
+                        );
                     }
                     MenuZone::SysStats => {
                         let _ = crate::windows::shortcut_resolver::launch_target("taskmgr.exe", "");
                     }
                     MenuZone::FocusPill => {
-                        let _ = PostMessageW(ctx.dock_hwnd, WM_MACDOCK_MENUBAR_CMD, WPARAM(MB_CMD_TOGGLE_FOCUS), LPARAM(0));
+                        let _ = PostMessageW(
+                            ctx.dock_hwnd,
+                            WM_MACDOCK_MENUBAR_CMD,
+                            WPARAM(MB_CMD_TOGGLE_FOCUS),
+                            LPARAM(0),
+                        );
                     }
                 }
             }
@@ -994,8 +1238,17 @@ unsafe extern "system" fn menubar_wndproc(
         0x020A => {
             // WM_MOUSEWHEEL on Top Menu Bar adjusts system volume smoothly!
             let delta = ((wparam.0 >> 16) as u16) as i16;
-            let cmd = if delta > 0 { MB_CMD_VOL_UP } else { MB_CMD_VOL_DOWN };
-            let _ = PostMessageW(ctx.dock_hwnd, WM_MACDOCK_MENUBAR_CMD, WPARAM(cmd), LPARAM(0));
+            let cmd = if delta > 0 {
+                MB_CMD_VOL_UP
+            } else {
+                MB_CMD_VOL_DOWN
+            };
+            let _ = PostMessageW(
+                ctx.dock_hwnd,
+                WM_MACDOCK_MENUBAR_CMD,
+                WPARAM(cmd),
+                LPARAM(0),
+            );
             LRESULT(0)
         }
         _ => DefWindowProcW(hwnd, msg, wparam, lparam),
@@ -1008,10 +1261,20 @@ unsafe fn show_popup(hwnd: HWND, dock_hwnd: HWND, x: i32, y: i32, zone: MenuZone
         MenuZone::Logo | MenuZone::AppName => {
             let _ = AppendMenuW(menu, MF_STRING, 1, w!("About This PC"));
             let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
-            let _ = AppendMenuW(menu, MF_STRING, MB_CMD_SETTINGS, w!("System Settings... (MacDock)"));
+            let _ = AppendMenuW(
+                menu,
+                MF_STRING,
+                MB_CMD_SETTINGS,
+                w!("System Settings... (MacDock)"),
+            );
             let _ = AppendMenuW(menu, MF_STRING, 2, w!("Open Start Menu"));
             let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
-            let _ = AppendMenuW(menu, MF_STRING, MB_CMD_RESTORE_TASKBAR, w!("Restore Windows Taskbar"));
+            let _ = AppendMenuW(
+                menu,
+                MF_STRING,
+                MB_CMD_RESTORE_TASKBAR,
+                w!("Restore Windows Taskbar"),
+            );
             let _ = AppendMenuW(menu, MF_STRING, MB_CMD_QUIT, w!("Quit MacDock"));
         }
         MenuZone::File => {
@@ -1046,11 +1309,26 @@ unsafe fn show_popup(hwnd: HWND, dock_hwnd: HWND, x: i32, y: i32, zone: MenuZone
             let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
             let _ = AppendMenuW(menu, MF_STRING, 43, w!("Toggle Full Screen (F11)"));
             let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
-            let _ = AppendMenuW(menu, MF_STRING, MB_CMD_TOGGLE_THEME, w!("Toggle Light / Dark Theme"));
-            let _ = AppendMenuW(menu, MF_STRING, MB_CMD_SETTINGS, w!("Customize Dock & Appearance..."));
+            let _ = AppendMenuW(
+                menu,
+                MF_STRING,
+                MB_CMD_TOGGLE_THEME,
+                w!("Toggle Light / Dark Theme"),
+            );
+            let _ = AppendMenuW(
+                menu,
+                MF_STRING,
+                MB_CMD_SETTINGS,
+                w!("Customize Dock & Appearance..."),
+            );
         }
         MenuZone::Window => {
-            let _ = AppendMenuW(menu, MF_STRING, 50, w!("Mission Control / All Windows (Ctrl+Alt+W)"));
+            let _ = AppendMenuW(
+                menu,
+                MF_STRING,
+                50,
+                w!("Mission Control / All Windows (Ctrl+Alt+W)"),
+            );
             let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
             let _ = AppendMenuW(menu, MF_STRING, 33, w!("Minimize Active Window"));
             let _ = AppendMenuW(menu, MF_STRING, 34, w!("Maximize / Restore"));
@@ -1066,11 +1344,21 @@ unsafe fn show_popup(hwnd: HWND, dock_hwnd: HWND, x: i32, y: i32, zone: MenuZone
             let _ = AppendMenuW(menu, MF_STRING, 30, w!("Show Desktop (Win+D)"));
             let _ = AppendMenuW(menu, MF_STRING, 31, w!("Task View (Win+Tab)"));
             let _ = AppendMenuW(menu, MF_STRING, 32, w!("Open Control Center"));
-            let _ = AppendMenuW(menu, MF_STRING, MB_CMD_OPEN_NOTIFS, w!("Notifications Center"));
+            let _ = AppendMenuW(
+                menu,
+                MF_STRING,
+                MB_CMD_OPEN_NOTIFS,
+                w!("Notifications Center"),
+            );
         }
         MenuZone::Help => {
             let _ = AppendMenuW(menu, MF_STRING, MB_CMD_SETTINGS, w!("MacDock Settings..."));
-            let _ = AppendMenuW(menu, MF_STRING, MB_CMD_RESTORE_TASKBAR, w!("Restore Windows Taskbar"));
+            let _ = AppendMenuW(
+                menu,
+                MF_STRING,
+                MB_CMD_RESTORE_TASKBAR,
+                w!("Restore Windows Taskbar"),
+            );
             let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
             let _ = AppendMenuW(menu, MF_STRING, MB_CMD_QUIT, w!("Quit MacDock"));
         }
@@ -1078,7 +1366,16 @@ unsafe fn show_popup(hwnd: HWND, dock_hwnd: HWND, x: i32, y: i32, zone: MenuZone
     }
 
     let _ = SetForegroundWindow(hwnd);
-    let cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_LEFTALIGN | TPM_TOPALIGN, x, y, 0, hwnd, None).0 as usize;
+    let cmd = TrackPopupMenu(
+        menu,
+        TPM_RETURNCMD | TPM_LEFTALIGN | TPM_TOPALIGN,
+        x,
+        y,
+        0,
+        hwnd,
+        None,
+    )
+    .0 as usize;
     let _ = DestroyMenu(menu);
 
     match cmd {
@@ -1109,25 +1406,51 @@ unsafe fn show_popup(hwnd: HWND, dock_hwnd: HWND, x: i32, y: i32, zone: MenuZone
         30 => system_status::send_win_key(b'D'),
         31 => system_status::open_task_view(),
         32 => {
-            let _ = PostMessageW(dock_hwnd, WM_MACDOCK_MENUBAR_CMD, WPARAM(MB_CMD_OPEN_CC), LPARAM(0));
+            let _ = PostMessageW(
+                dock_hwnd,
+                WM_MACDOCK_MENUBAR_CMD,
+                WPARAM(MB_CMD_OPEN_CC),
+                LPARAM(0),
+            );
         }
         33 => crate::windows::window_manager::minimize_foreground_window(),
         34 => crate::windows::window_manager::toggle_maximize_foreground_window(),
-        35 => crate::windows::window_manager::snap_foreground_window(crate::windows::window_manager::WindowSnap::LeftHalf),
-        36 => crate::windows::window_manager::snap_foreground_window(crate::windows::window_manager::WindowSnap::RightHalf),
+        35 => crate::windows::window_manager::snap_foreground_window(
+            crate::windows::window_manager::WindowSnap::LeftHalf,
+        ),
+        36 => crate::windows::window_manager::snap_foreground_window(
+            crate::windows::window_manager::WindowSnap::RightHalf,
+        ),
         37 => system_status::send_alt_tab(),
         40 => system_status::send_ctrl_key(0xBB), // VK_OEM_PLUS
         41 => system_status::send_ctrl_key(0xBD), // VK_OEM_MINUS
         42 => system_status::send_ctrl_key(b'0'),
         43 => system_status::send_vk(0x7A), // VK_F11
         50 => {
-            let _ = PostMessageW(dock_hwnd, WM_MACDOCK_MENUBAR_CMD, WPARAM(MB_CMD_OPEN_EXPOSE), LPARAM(0));
+            let _ = PostMessageW(
+                dock_hwnd,
+                WM_MACDOCK_MENUBAR_CMD,
+                WPARAM(MB_CMD_OPEN_EXPOSE),
+                LPARAM(0),
+            );
         }
-        51 => crate::windows::window_manager::snap_foreground_window(crate::windows::window_manager::WindowSnap::TopHalf),
-        52 => crate::windows::window_manager::snap_foreground_window(crate::windows::window_manager::WindowSnap::BottomHalf),
-        53 => crate::windows::window_manager::snap_foreground_window(crate::windows::window_manager::WindowSnap::CenterLarge),
-        54 => crate::windows::window_manager::snap_foreground_window(crate::windows::window_manager::WindowSnap::NextMonitor),
-        MB_CMD_OPEN_NOTIFS | MB_CMD_SETTINGS | MB_CMD_TOGGLE_THEME | MB_CMD_RESTORE_TASKBAR | MB_CMD_QUIT => {
+        51 => crate::windows::window_manager::snap_foreground_window(
+            crate::windows::window_manager::WindowSnap::TopHalf,
+        ),
+        52 => crate::windows::window_manager::snap_foreground_window(
+            crate::windows::window_manager::WindowSnap::BottomHalf,
+        ),
+        53 => crate::windows::window_manager::snap_foreground_window(
+            crate::windows::window_manager::WindowSnap::CenterLarge,
+        ),
+        54 => crate::windows::window_manager::snap_foreground_window(
+            crate::windows::window_manager::WindowSnap::NextMonitor,
+        ),
+        MB_CMD_OPEN_NOTIFS
+        | MB_CMD_SETTINGS
+        | MB_CMD_TOGGLE_THEME
+        | MB_CMD_RESTORE_TASKBAR
+        | MB_CMD_QUIT => {
             let _ = PostMessageW(dock_hwnd, WM_MACDOCK_MENUBAR_CMD, WPARAM(cmd), LPARAM(0));
         }
         _ => {}

@@ -19,10 +19,11 @@ use windows::Win32::Graphics::DirectWrite::{
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 use windows::Win32::Graphics::Gdi::{
     CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, SelectObject, AC_SRC_ALPHA,
-    AC_SRC_OVER, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, BLENDFUNCTION, DIB_RGB_COLORS, HBITMAP,
-    HDC,
+    AC_SRC_OVER, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, BLENDFUNCTION, DIB_RGB_COLORS, HBITMAP, HDC,
 };
-use windows::Win32::System::Registry::{RegCloseKey, RegOpenKeyExW, RegQueryValueExW, HKEY, HKEY_CURRENT_USER, KEY_QUERY_VALUE};
+use windows::Win32::System::Registry::{
+    RegCloseKey, RegOpenKeyExW, RegQueryValueExW, HKEY, HKEY_CURRENT_USER, KEY_QUERY_VALUE,
+};
 use windows::Win32::UI::WindowsAndMessaging::{UpdateLayeredWindow, ULW_ALPHA};
 
 use crate::dock::application_icons::{fallback_badge_color, ApplicationIconCache};
@@ -32,9 +33,14 @@ use crate::windows::system_status::SystemStatus;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 static TRASH_NONEMPTY: AtomicBool = AtomicBool::new(false);
+static FOCUS_HIDE_BADGES: AtomicBool = AtomicBool::new(false);
 
 pub fn set_trash_nonempty(nonempty: bool) {
     TRASH_NONEMPTY.store(nonempty, Ordering::Relaxed);
+}
+
+pub fn set_focus_hide_badges(hide: bool) {
+    FOCUS_HIDE_BADGES.store(hide, Ordering::Relaxed);
 }
 
 /// Direct2D + DirectWrite premultiplied ARGB layered renderer for the Dock shelf.
@@ -61,8 +67,7 @@ impl DockRenderer {
         unsafe {
             let d2d_factory: ID2D1Factory =
                 D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?;
-            let dwrite_factory: IDWriteFactory =
-                DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?;
+            let dwrite_factory: IDWriteFactory = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?;
 
             let props = D2D1_RENDER_TARGET_PROPERTIES {
                 r#type: D2D1_RENDER_TARGET_TYPE_SOFTWARE,
@@ -77,17 +82,9 @@ impl DockRenderer {
             };
             let rt = d2d_factory.CreateDCRenderTarget(&props)?;
 
-            let tooltip_format = dwrite_factory.CreateTextFormat(
-                w!("Segoe UI Variable Text"),
-                None,
-                DWRITE_FONT_WEIGHT_MEDIUM,
-                DWRITE_FONT_STYLE_NORMAL,
-                DWRITE_FONT_STRETCH_NORMAL,
-                12.5,
-                w!("en-us"),
-            ).or_else(|_| {
-                dwrite_factory.CreateTextFormat(
-                    w!("Segoe UI"),
+            let tooltip_format = dwrite_factory
+                .CreateTextFormat(
+                    w!("Segoe UI Variable Text"),
                     None,
                     DWRITE_FONT_WEIGHT_MEDIUM,
                     DWRITE_FONT_STYLE_NORMAL,
@@ -95,7 +92,17 @@ impl DockRenderer {
                     12.5,
                     w!("en-us"),
                 )
-            })?;
+                .or_else(|_| {
+                    dwrite_factory.CreateTextFormat(
+                        w!("Segoe UI"),
+                        None,
+                        DWRITE_FONT_WEIGHT_MEDIUM,
+                        DWRITE_FONT_STYLE_NORMAL,
+                        DWRITE_FONT_STRETCH_NORMAL,
+                        12.5,
+                        w!("en-us"),
+                    )
+                })?;
             let _ = tooltip_format.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
             let _ = tooltip_format.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
 
@@ -302,7 +309,13 @@ impl DockRenderer {
 
             if layout.full_width_bar {
                 self.draw_full_width_bar(layout, config, is_dark);
-                self.draw_bar_controls(layout, status, hovered_bar_action, is_dark, config.show_status_tray);
+                self.draw_bar_controls(
+                    layout,
+                    status,
+                    hovered_bar_action,
+                    is_dark,
+                    config.show_status_tray,
+                );
             } else {
                 self.draw_shadow(layout, is_dark);
             }
@@ -372,21 +385,48 @@ impl DockRenderer {
         // Subtle Liquid Glass gradient across the full-width shelf.
         let stops = if is_dark {
             [
-                D2D1_GRADIENT_STOP { position: 0.0, color: color(1.0, 1.0, 1.0, 0.08) },
-                D2D1_GRADIENT_STOP { position: 0.5, color: color(1.0, 1.0, 1.0, 0.02) },
-                D2D1_GRADIENT_STOP { position: 1.0, color: color(0.0, 0.0, 0.0, 0.10) },
+                D2D1_GRADIENT_STOP {
+                    position: 0.0,
+                    color: color(1.0, 1.0, 1.0, 0.08),
+                },
+                D2D1_GRADIENT_STOP {
+                    position: 0.5,
+                    color: color(1.0, 1.0, 1.0, 0.02),
+                },
+                D2D1_GRADIENT_STOP {
+                    position: 1.0,
+                    color: color(0.0, 0.0, 0.0, 0.10),
+                },
             ]
         } else {
             [
-                D2D1_GRADIENT_STOP { position: 0.0, color: color(1.0, 1.0, 1.0, 0.45) },
-                D2D1_GRADIENT_STOP { position: 0.5, color: color(1.0, 1.0, 1.0, 0.10) },
-                D2D1_GRADIENT_STOP { position: 1.0, color: color(0.0, 0.0, 0.0, 0.03) },
+                D2D1_GRADIENT_STOP {
+                    position: 0.0,
+                    color: color(1.0, 1.0, 1.0, 0.45),
+                },
+                D2D1_GRADIENT_STOP {
+                    position: 0.5,
+                    color: color(1.0, 1.0, 1.0, 0.10),
+                },
+                D2D1_GRADIENT_STOP {
+                    position: 1.0,
+                    color: color(0.0, 0.0, 0.0, 0.03),
+                },
             ]
         };
-        if let Ok(sc) = self.rt.CreateGradientStopCollection(&stops, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP) {
+        if let Ok(sc) =
+            self.rt
+                .CreateGradientStopCollection(&stops, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP)
+        {
             let lg = D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES {
-                startPoint: D2D_POINT_2F { x: 0.0, y: bar_rect.top },
-                endPoint: D2D_POINT_2F { x: 0.0, y: bar_rect.bottom },
+                startPoint: D2D_POINT_2F {
+                    x: 0.0,
+                    y: bar_rect.top,
+                },
+                endPoint: D2D_POINT_2F {
+                    x: 0.0,
+                    y: bar_rect.bottom,
+                },
             };
             if let Ok(gb) = self.rt.CreateLinearGradientBrush(&lg, None, &sc) {
                 self.rt.FillRectangle(&bar_rect, &gb);
@@ -401,8 +441,14 @@ impl DockRenderer {
         };
         if let Ok(bd) = self.rt.CreateSolidColorBrush(&border_col, None) {
             self.rt.DrawLine(
-                D2D_POINT_2F { x: 0.0, y: layout.bar_top_y + 0.5 },
-                D2D_POINT_2F { x: layout.surface_width, y: layout.bar_top_y + 0.5 },
+                D2D_POINT_2F {
+                    x: 0.0,
+                    y: layout.bar_top_y + 0.5,
+                },
+                D2D_POINT_2F {
+                    x: layout.surface_width,
+                    y: layout.bar_top_y + 0.5,
+                },
                 &bd,
                 1.0,
                 None,
@@ -420,10 +466,10 @@ impl DockRenderer {
             radiusX: layout.corner_radius + 3.0,
             radiusY: layout.corner_radius + 3.0,
         };
-        if let Ok(sh) = self
-            .rt
-            .CreateSolidColorBrush(&color(0.0, 0.0, 0.0, if is_dark { 0.22 } else { 0.07 }), None)
-        {
+        if let Ok(sh) = self.rt.CreateSolidColorBrush(
+            &color(0.0, 0.0, 0.0, if is_dark { 0.22 } else { 0.07 }),
+            None,
+        ) {
             self.rt.FillRoundedRectangle(&sh_rr, &sh);
         }
     }
@@ -518,14 +564,23 @@ impl DockRenderer {
                     // Crisp Spotlight magnifying glass icon.
                     if let Ok(sb) = self.rt.CreateSolidColorBrush(&fg, None) {
                         let ring = windows::Win32::Graphics::Direct2D::D2D1_ELLIPSE {
-                            point: D2D_POINT_2F { x: cx - 1.8, y: cy - 1.8 },
+                            point: D2D_POINT_2F {
+                                x: cx - 1.8,
+                                y: cy - 1.8,
+                            },
                             radiusX: 6.2,
                             radiusY: 6.2,
                         };
                         self.rt.DrawEllipse(&ring, &sb, 1.75, None);
                         self.rt.DrawLine(
-                            D2D_POINT_2F { x: cx + 2.8, y: cy + 2.8 },
-                            D2D_POINT_2F { x: cx + 7.2, y: cy + 7.2 },
+                            D2D_POINT_2F {
+                                x: cx + 2.8,
+                                y: cy + 2.8,
+                            },
+                            D2D_POINT_2F {
+                                x: cx + 7.2,
+                                y: cy + 7.2,
+                            },
                             &sb,
                             1.85,
                             None,
@@ -535,11 +590,32 @@ impl DockRenderer {
                 BarAction::QuickSettings => {
                     // Wi-Fi + Volume + Battery strip.
                     let wifi_cx = z.x + 19.0;
-                    self.draw_status_wifi(wifi_cx, cy, status.wifi_connected, status.wifi_signal, fg, fg_muted);
+                    self.draw_status_wifi(
+                        wifi_cx,
+                        cy,
+                        status.wifi_connected,
+                        status.wifi_signal,
+                        fg,
+                        fg_muted,
+                    );
                     let vol_cx = z.x + 48.0;
-                    self.draw_status_volume(vol_cx, cy, status.volume_percent, status.volume_muted, fg, fg_muted);
+                    self.draw_status_volume(
+                        vol_cx,
+                        cy,
+                        status.volume_percent,
+                        status.volume_muted,
+                        fg,
+                        fg_muted,
+                    );
                     if let Some(pct) = status.battery_percent {
-                        self.draw_status_battery(z.x + 68.0, cy, pct, status.battery_charging, fg, is_dark);
+                        self.draw_status_battery(
+                            z.x + 68.0,
+                            cy,
+                            pct,
+                            status.battery_charging,
+                            fg,
+                            is_dark,
+                        );
                     }
                 }
                 BarAction::Notifications => {
@@ -579,7 +655,10 @@ impl DockRenderer {
                 BarAction::TrayMenu => {
                     if let Ok(cb) = self.rt.CreateSolidColorBrush(&fg, None) {
                         self.rt.DrawLine(
-                            D2D_POINT_2F { x: cx - 4.2, y: cy + 2.0 },
+                            D2D_POINT_2F {
+                                x: cx - 4.2,
+                                y: cy + 2.0,
+                            },
                             D2D_POINT_2F { x: cx, y: cy - 2.4 },
                             &cb,
                             1.65,
@@ -587,7 +666,10 @@ impl DockRenderer {
                         );
                         self.rt.DrawLine(
                             D2D_POINT_2F { x: cx, y: cy - 2.4 },
-                            D2D_POINT_2F { x: cx + 4.2, y: cy + 2.0 },
+                            D2D_POINT_2F {
+                                x: cx + 4.2,
+                                y: cy + 2.0,
+                            },
                             &cb,
                             1.65,
                             None,
@@ -598,8 +680,24 @@ impl DockRenderer {
         }
     }
 
-    unsafe fn draw_status_wifi(&self, cx: f32, cy: f32, connected: bool, sig: u32, fg: D2D1_COLOR_F, muted: D2D1_COLOR_F) {
-        let active_bars = if !connected { 0 } else if sig >= 70 { 3 } else if sig >= 35 { 2 } else { 1 };
+    unsafe fn draw_status_wifi(
+        &self,
+        cx: f32,
+        cy: f32,
+        connected: bool,
+        sig: u32,
+        fg: D2D1_COLOR_F,
+        muted: D2D1_COLOR_F,
+    ) {
+        let active_bars = if !connected {
+            0
+        } else if sig >= 70 {
+            3
+        } else if sig >= 35 {
+            2
+        } else {
+            1
+        };
         let dot_col = if connected { fg } else { muted };
         if let Ok(b) = self.rt.CreateSolidColorBrush(&dot_col, None) {
             self.rt.FillEllipse(
@@ -621,8 +719,14 @@ impl DockRenderer {
                     let ang0 = a1 + (a0 - a1) * (s as f32 / segs as f32);
                     let ang1 = a1 + (a0 - a1) * ((s + 1) as f32 / segs as f32);
                     self.rt.DrawLine(
-                        D2D_POINT_2F { x: cx + ang0.cos() * rad, y: cy + 5.8 + ang0.sin() * rad },
-                        D2D_POINT_2F { x: cx + ang1.cos() * rad, y: cy + 5.8 + ang1.sin() * rad },
+                        D2D_POINT_2F {
+                            x: cx + ang0.cos() * rad,
+                            y: cy + 5.8 + ang0.sin() * rad,
+                        },
+                        D2D_POINT_2F {
+                            x: cx + ang1.cos() * rad,
+                            y: cy + 5.8 + ang1.sin() * rad,
+                        },
                         &b,
                         1.45,
                         None,
@@ -632,41 +736,158 @@ impl DockRenderer {
         }
     }
 
-    unsafe fn draw_status_volume(&self, cx: f32, cy: f32, level: Option<u32>, muted_flag: bool, fg: D2D1_COLOR_F, muted: D2D1_COLOR_F) {
+    unsafe fn draw_status_volume(
+        &self,
+        cx: f32,
+        cy: f32,
+        level: Option<u32>,
+        muted_flag: bool,
+        fg: D2D1_COLOR_F,
+        muted: D2D1_COLOR_F,
+    ) {
         let is_muted = muted_flag || level == Some(0);
         let c = if is_muted { muted } else { fg };
         if let Ok(b) = self.rt.CreateSolidColorBrush(&c, None) {
             self.rt.FillRectangle(
-                &D2D_RECT_F { left: cx - 7.5, top: cy - 3.0, right: cx - 3.5, bottom: cy + 3.0 },
+                &D2D_RECT_F {
+                    left: cx - 7.5,
+                    top: cy - 3.0,
+                    right: cx - 3.5,
+                    bottom: cy + 3.0,
+                },
                 &b,
             );
-            self.rt.DrawLine(D2D_POINT_2F { x: cx - 4.0, y: cy - 2.6 }, D2D_POINT_2F { x: cx - 0.3, y: cy - 6.0 }, &b, 1.65, None);
-            self.rt.DrawLine(D2D_POINT_2F { x: cx - 4.0, y: cy + 2.6 }, D2D_POINT_2F { x: cx - 0.3, y: cy + 6.0 }, &b, 1.65, None);
-            self.rt.DrawLine(D2D_POINT_2F { x: cx - 0.3, y: cy - 6.0 }, D2D_POINT_2F { x: cx - 0.3, y: cy + 6.0 }, &b, 1.65, None);
+            self.rt.DrawLine(
+                D2D_POINT_2F {
+                    x: cx - 4.0,
+                    y: cy - 2.6,
+                },
+                D2D_POINT_2F {
+                    x: cx - 0.3,
+                    y: cy - 6.0,
+                },
+                &b,
+                1.65,
+                None,
+            );
+            self.rt.DrawLine(
+                D2D_POINT_2F {
+                    x: cx - 4.0,
+                    y: cy + 2.6,
+                },
+                D2D_POINT_2F {
+                    x: cx - 0.3,
+                    y: cy + 6.0,
+                },
+                &b,
+                1.65,
+                None,
+            );
+            self.rt.DrawLine(
+                D2D_POINT_2F {
+                    x: cx - 0.3,
+                    y: cy - 6.0,
+                },
+                D2D_POINT_2F {
+                    x: cx - 0.3,
+                    y: cy + 6.0,
+                },
+                &b,
+                1.65,
+                None,
+            );
             if is_muted {
-                if let Ok(rb) = self.rt.CreateSolidColorBrush(&color(0.92, 0.28, 0.28, 0.95), None) {
-                    self.rt.DrawLine(D2D_POINT_2F { x: cx + 2.5, y: cy - 3.2 }, D2D_POINT_2F { x: cx + 7.2, y: cy + 3.2 }, &rb, 1.5, None);
-                    self.rt.DrawLine(D2D_POINT_2F { x: cx + 7.2, y: cy - 3.2 }, D2D_POINT_2F { x: cx + 2.5, y: cy + 3.2 }, &rb, 1.5, None);
+                if let Ok(rb) = self
+                    .rt
+                    .CreateSolidColorBrush(&color(0.92, 0.28, 0.28, 0.95), None)
+                {
+                    self.rt.DrawLine(
+                        D2D_POINT_2F {
+                            x: cx + 2.5,
+                            y: cy - 3.2,
+                        },
+                        D2D_POINT_2F {
+                            x: cx + 7.2,
+                            y: cy + 3.2,
+                        },
+                        &rb,
+                        1.5,
+                        None,
+                    );
+                    self.rt.DrawLine(
+                        D2D_POINT_2F {
+                            x: cx + 7.2,
+                            y: cy - 3.2,
+                        },
+                        D2D_POINT_2F {
+                            x: cx + 2.5,
+                            y: cy + 3.2,
+                        },
+                        &rb,
+                        1.5,
+                        None,
+                    );
                 }
             } else {
                 let pct = level.unwrap_or(50);
-                self.rt.DrawLine(D2D_POINT_2F { x: cx + 2.8, y: cy - 2.5 }, D2D_POINT_2F { x: cx + 2.8, y: cy + 2.5 }, &b, 1.45, None);
+                self.rt.DrawLine(
+                    D2D_POINT_2F {
+                        x: cx + 2.8,
+                        y: cy - 2.5,
+                    },
+                    D2D_POINT_2F {
+                        x: cx + 2.8,
+                        y: cy + 2.5,
+                    },
+                    &b,
+                    1.45,
+                    None,
+                );
                 if pct >= 40 {
-                    self.rt.DrawLine(D2D_POINT_2F { x: cx + 5.8, y: cy - 4.8 }, D2D_POINT_2F { x: cx + 5.8, y: cy + 4.8 }, &b, 1.45, None);
+                    self.rt.DrawLine(
+                        D2D_POINT_2F {
+                            x: cx + 5.8,
+                            y: cy - 4.8,
+                        },
+                        D2D_POINT_2F {
+                            x: cx + 5.8,
+                            y: cy + 4.8,
+                        },
+                        &b,
+                        1.45,
+                        None,
+                    );
                 }
             }
         }
     }
 
-    unsafe fn draw_status_battery(&self, x: f32, cy: f32, pct: u32, charging: bool, fg: D2D1_COLOR_F, is_dark: bool) {
+    unsafe fn draw_status_battery(
+        &self,
+        x: f32,
+        cy: f32,
+        pct: u32,
+        charging: bool,
+        fg: D2D1_COLOR_F,
+        is_dark: bool,
+    ) {
         let bw = 20.0;
         let bh = 11.0;
         let by = cy - bh * 0.5;
-        let outline_col = if is_dark { color(1.0, 1.0, 1.0, 0.65) } else { color(0.15, 0.16, 0.20, 0.65) };
+        let outline_col = if is_dark {
+            color(1.0, 1.0, 1.0, 0.65)
+        } else {
+            color(0.15, 0.16, 0.20, 0.65)
+        };
         if let Ok(ob) = self.rt.CreateSolidColorBrush(&outline_col, None) {
             self.rt.DrawRoundedRectangle(
                 &D2D1_ROUNDED_RECT {
-                    rect: D2D_RECT_F { left: x, top: by, right: x + bw, bottom: by + bh },
+                    rect: D2D_RECT_F {
+                        left: x,
+                        top: by,
+                        right: x + bw,
+                        bottom: by + bh,
+                    },
                     radiusX: 2.6,
                     radiusY: 2.6,
                 },
@@ -675,7 +896,12 @@ impl DockRenderer {
                 None,
             );
             self.rt.FillRectangle(
-                &D2D_RECT_F { left: x + bw + 1.0, top: cy - 2.3, right: x + bw + 2.6, bottom: cy + 2.3 },
+                &D2D_RECT_F {
+                    left: x + bw + 1.0,
+                    top: cy - 2.3,
+                    right: x + bw + 2.6,
+                    bottom: cy + 2.3,
+                },
                 &ob,
             );
         }
@@ -692,7 +918,12 @@ impl DockRenderer {
         if let Ok(fb) = self.rt.CreateSolidColorBrush(&fill_col, None) {
             self.rt.FillRoundedRectangle(
                 &D2D1_ROUNDED_RECT {
-                    rect: D2D_RECT_F { left: x + 1.8, top: by + 1.8, right: x + 1.8 + fw, bottom: by + bh - 1.8 },
+                    rect: D2D_RECT_F {
+                        left: x + 1.8,
+                        top: by + 1.8,
+                        right: x + 1.8 + fw,
+                        bottom: by + bh - 1.8,
+                    },
                     radiusX: 1.5,
                     radiusY: 1.5,
                 },
@@ -705,7 +936,12 @@ impl DockRenderer {
             self.rt.DrawText(
                 &wide,
                 &self.status_pct_format,
-                &D2D_RECT_F { left: x + bw + 3.0, top: cy - 9.0, right: x + bw + 31.0, bottom: cy + 9.0 },
+                &D2D_RECT_F {
+                    left: x + bw + 3.0,
+                    top: cy - 9.0,
+                    right: x + bw + 31.0,
+                    bottom: cy + 9.0,
+                },
                 &tb,
                 D2D1_DRAW_TEXT_OPTIONS_CLIP,
                 windows::Win32::Graphics::DirectWrite::DWRITE_MEASURING_MODE_NATURAL,
@@ -729,7 +965,10 @@ impl DockRenderer {
                 radiusY: layout.corner_radius + spread,
             };
             let alpha = base_alpha * (1.0 - (i as f32 / 7.5));
-            if let Ok(brush) = self.rt.CreateSolidColorBrush(&color(0.0, 0.0, 0.0, alpha), None) {
+            if let Ok(brush) = self
+                .rt
+                .CreateSolidColorBrush(&color(0.0, 0.0, 0.0, alpha), None)
+            {
                 self.rt.FillRoundedRectangle(&rr, &brush);
             }
         }
@@ -761,23 +1000,53 @@ impl DockRenderer {
         // Smooth vertical frosted-glass gradient sheen (no hard horizontal seam).
         let stops = if is_dark {
             [
-                D2D1_GRADIENT_STOP { position: 0.0, color: color(1.0, 1.0, 1.0, 0.11) },
-                D2D1_GRADIENT_STOP { position: 0.45, color: color(1.0, 1.0, 1.0, 0.03) },
-                D2D1_GRADIENT_STOP { position: 1.0, color: color(0.0, 0.0, 0.0, 0.08) },
+                D2D1_GRADIENT_STOP {
+                    position: 0.0,
+                    color: color(1.0, 1.0, 1.0, 0.11),
+                },
+                D2D1_GRADIENT_STOP {
+                    position: 0.45,
+                    color: color(1.0, 1.0, 1.0, 0.03),
+                },
+                D2D1_GRADIENT_STOP {
+                    position: 1.0,
+                    color: color(0.0, 0.0, 0.0, 0.08),
+                },
             ]
         } else {
             [
-                D2D1_GRADIENT_STOP { position: 0.0, color: color(1.0, 1.0, 1.0, 0.36) },
-                D2D1_GRADIENT_STOP { position: 0.50, color: color(1.0, 1.0, 1.0, 0.08) },
-                D2D1_GRADIENT_STOP { position: 1.0, color: color(0.0, 0.0, 0.0, 0.04) },
+                D2D1_GRADIENT_STOP {
+                    position: 0.0,
+                    color: color(1.0, 1.0, 1.0, 0.36),
+                },
+                D2D1_GRADIENT_STOP {
+                    position: 0.50,
+                    color: color(1.0, 1.0, 1.0, 0.08),
+                },
+                D2D1_GRADIENT_STOP {
+                    position: 1.0,
+                    color: color(0.0, 0.0, 0.0, 0.04),
+                },
             ]
         };
-        if let Ok(stop_coll) = self.rt.CreateGradientStopCollection(&stops, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP) {
+        if let Ok(stop_coll) =
+            self.rt
+                .CreateGradientStopCollection(&stops, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP)
+        {
             let lg_props = D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES {
-                startPoint: D2D_POINT_2F { x: rect.left, y: rect.top },
-                endPoint: D2D_POINT_2F { x: rect.left, y: rect.bottom },
+                startPoint: D2D_POINT_2F {
+                    x: rect.left,
+                    y: rect.top,
+                },
+                endPoint: D2D_POINT_2F {
+                    x: rect.left,
+                    y: rect.bottom,
+                },
             };
-            if let Ok(grad) = self.rt.CreateLinearGradientBrush(&lg_props, None, &stop_coll) {
+            if let Ok(grad) = self
+                .rt
+                .CreateLinearGradientBrush(&lg_props, None, &stop_coll)
+            {
                 self.rt.FillRoundedRectangle(&rr, &grad);
             }
         }
@@ -829,8 +1098,14 @@ impl DockRenderer {
                     let y0 = layout.capsule_y + 11.0;
                     let y1 = layout.capsule_y + layout.capsule_h - 13.0;
                     self.rt.DrawLine(
-                        D2D_POINT_2F { x: main_coord, y: y0 },
-                        D2D_POINT_2F { x: main_coord, y: y1 },
+                        D2D_POINT_2F {
+                            x: main_coord,
+                            y: y0,
+                        },
+                        D2D_POINT_2F {
+                            x: main_coord,
+                            y: y1,
+                        },
                         &brush,
                         1.1,
                         None,
@@ -840,8 +1115,14 @@ impl DockRenderer {
                     let x0 = layout.capsule_x + 11.0;
                     let x1 = layout.capsule_x + layout.capsule_w - 11.0;
                     self.rt.DrawLine(
-                        D2D_POINT_2F { x: x0, y: main_coord },
-                        D2D_POINT_2F { x: x1, y: main_coord },
+                        D2D_POINT_2F {
+                            x: x0,
+                            y: main_coord,
+                        },
+                        D2D_POINT_2F {
+                            x: x1,
+                            y: main_coord,
+                        },
                         &brush,
                         1.1,
                         None,
@@ -872,7 +1153,8 @@ impl DockRenderer {
             };
 
             // Subtle grounding shadow when magnified or bouncing.
-            let shadow_boost = ((slot.scale - 1.0) * 1.4 + slot.bounce_offset * 0.03).clamp(0.0, 1.0);
+            let shadow_boost =
+                ((slot.scale - 1.0) * 1.4 + slot.bounce_offset * 0.03).clamp(0.0, 1.0);
             if shadow_boost > 0.05 {
                 let sh_rr = D2D1_ROUNDED_RECT {
                     rect: D2D_RECT_F {
@@ -903,52 +1185,87 @@ impl DockRenderer {
                 self.draw_downloads_icon(dst);
             } else if item.is_trash {
                 self.draw_trash_icon(dst);
-            } else if allow_builtin_vec && (name_lower == "file explorer" || target_lower.ends_with("\\explorer.exe")) {
+            } else if allow_builtin_vec
+                && (name_lower == "file explorer" || target_lower.ends_with("\\explorer.exe"))
+            {
                 self.draw_finder_icon(dst);
-            } else if allow_builtin_vec && (name_lower == "google chrome" || target_lower.ends_with("\\chrome.exe")) {
+            } else if allow_builtin_vec
+                && (name_lower == "google chrome" || target_lower.ends_with("\\chrome.exe"))
+            {
                 self.draw_chrome_icon(dst);
-            } else if allow_builtin_vec && (name_lower == "microsoft edge" || target_lower.ends_with("\\msedge.exe")) {
+            } else if allow_builtin_vec
+                && (name_lower == "microsoft edge" || target_lower.ends_with("\\msedge.exe"))
+            {
                 self.draw_edge_icon(dst);
-            } else if allow_builtin_vec && (name_lower == "vs code" || target_lower.ends_with("\\code.exe")) {
+            } else if allow_builtin_vec
+                && (name_lower == "vs code" || target_lower.ends_with("\\code.exe"))
+            {
                 self.draw_vscode_icon(dst);
-            } else if allow_builtin_vec && (name_lower == "notepad" || target_lower.ends_with("\\notepad.exe")) {
+            } else if allow_builtin_vec
+                && (name_lower == "notepad" || target_lower.ends_with("\\notepad.exe"))
+            {
                 self.draw_notes_icon(dst);
             } else if allow_builtin_vec && target_lower == "ms-settings:" {
                 self.draw_settings_icon(dst);
             } else if allow_builtin_vec && target_lower.ends_with("\\wt.exe") {
                 self.draw_terminal_icon(dst);
-            } else if allow_builtin_vec && (name_lower == "copilot" || target_lower.contains("microsoftofficehub")) {
+            } else if allow_builtin_vec
+                && (name_lower == "copilot" || target_lower.contains("microsoftofficehub"))
+            {
                 self.draw_copilot_icon(dst);
-            } else if allow_builtin_vec && (name_lower == "outlook" || target_lower.contains("outlookforwindows")) {
+            } else if allow_builtin_vec
+                && (name_lower == "outlook" || target_lower.contains("outlookforwindows"))
+            {
                 self.draw_outlook_icon(dst);
-            } else if allow_builtin_vec && (name_lower == "photos" || target_lower.contains("onedrive.photos")) {
+            } else if allow_builtin_vec
+                && (name_lower == "photos" || target_lower.contains("onedrive.photos"))
+            {
                 self.draw_photos_icon(dst);
-            } else if allow_builtin_vec && (name_lower == "snipping tool" || target_lower.contains("screensketch")) {
+            } else if allow_builtin_vec
+                && (name_lower == "snipping tool" || target_lower.contains("screensketch"))
+            {
                 self.draw_snip_icon(dst);
-            } else if allow_builtin_vec && (name_lower == "microsoft store" || target_lower.contains("windowsstore")) {
+            } else if allow_builtin_vec
+                && (name_lower == "microsoft store" || target_lower.contains("windowsstore"))
+            {
                 self.draw_store_icon(dst);
-            } else if allow_builtin_vec && (name_lower == "clock" || target_lower.contains("windowsalarms")) {
+            } else if allow_builtin_vec
+                && (name_lower == "clock" || target_lower.contains("windowsalarms"))
+            {
                 self.draw_clock_icon(dst);
-            } else if allow_builtin_vec && (name_lower == "calculator" || target_lower.ends_with("\\calc.exe")) {
+            } else if allow_builtin_vec
+                && (name_lower == "calculator" || target_lower.ends_with("\\calc.exe"))
+            {
                 self.draw_calculator_icon(dst);
             } else {
-                let bmp = self.icons.get_or_load(
-                    &self.rt,
-                    &item.id,
-                    &item.target,
-                    item.icon_path.as_deref(),
-                    item.icon_index,
-                    item.primary_hwnd(),
-                ).cloned();
+                let bmp = self
+                    .icons
+                    .get_or_load(
+                        &self.rt,
+                        &item.id,
+                        &item.target,
+                        item.icon_path.as_deref(),
+                        item.icon_index,
+                        item.primary_hwnd(),
+                    )
+                    .cloned();
 
                 // Wrap third-party app icons inside a matching glossy macOS Big Sur squircle tile
                 // when IconStyle::SquircleAll is active.
                 if let Some(bitmap) = bmp {
                     if wrap_third_party {
                         let (top_c, bot_c, rim_a) = if is_dark {
-                            (color(0.24, 0.26, 0.31, 0.96), color(0.14, 0.15, 0.19, 0.96), 0.24)
+                            (
+                                color(0.24, 0.26, 0.31, 0.96),
+                                color(0.14, 0.15, 0.19, 0.96),
+                                0.24,
+                            )
                         } else {
-                            (color(1.0, 1.0, 1.0, 0.98), color(0.90, 0.92, 0.96, 0.98), 0.38)
+                            (
+                                color(1.0, 1.0, 1.0, 0.98),
+                                color(0.90, 0.92, 0.96, 0.98),
+                                0.38,
+                            )
                         };
                         let (sq, w) = self.draw_squircle_bg(dst, top_c, bot_c, rim_a);
                         let inset = w * 0.14;
@@ -1006,24 +1323,46 @@ impl DockRenderer {
             }
 
             // Classic macOS multi-window count badge (2, 3, ...) on top-right when an app has multiple windows.
-            if config.show_window_count_badge && item.windows.len() > 1 {
-                let badge_txt = if item.windows.len() > 9 { "9+".to_string() } else { item.windows.len().to_string() };
+            // Suppressed cleanly during active Focus Mode when `focus_suppress_badges` is enabled.
+            if config.show_window_count_badge
+                && !FOCUS_HIDE_BADGES.load(Ordering::Relaxed)
+                && item.windows.len() > 1
+            {
+                let badge_txt = if item.windows.len() > 9 {
+                    "9+".to_string()
+                } else {
+                    item.windows.len().to_string()
+                };
                 let br = (slot.size * 0.21).clamp(7.5, 10.5);
                 let bcx = dst.right - br * 0.55;
                 let bcy = dst.top + br * 0.55;
-                if let Ok(bgb) = self.rt.CreateSolidColorBrush(&color(0.94, 0.28, 0.26, 0.98), None) {
-                    self.rt.FillEllipse(&windows::Win32::Graphics::Direct2D::D2D1_ELLIPSE {
-                        point: D2D_POINT_2F { x: bcx, y: bcy },
-                        radiusX: br,
-                        radiusY: br,
-                    }, &bgb);
+                if let Ok(bgb) = self
+                    .rt
+                    .CreateSolidColorBrush(&color(0.94, 0.28, 0.26, 0.98), None)
+                {
+                    self.rt.FillEllipse(
+                        &windows::Win32::Graphics::Direct2D::D2D1_ELLIPSE {
+                            point: D2D_POINT_2F { x: bcx, y: bcy },
+                            radiusX: br,
+                            radiusY: br,
+                        },
+                        &bgb,
+                    );
                 }
-                if let Ok(wb) = self.rt.CreateSolidColorBrush(&color(1.0, 1.0, 1.0, 1.0), None) {
-                    self.rt.DrawEllipse(&windows::Win32::Graphics::Direct2D::D2D1_ELLIPSE {
-                        point: D2D_POINT_2F { x: bcx, y: bcy },
-                        radiusX: br,
-                        radiusY: br,
-                    }, &wb, 1.1, None);
+                if let Ok(wb) = self
+                    .rt
+                    .CreateSolidColorBrush(&color(1.0, 1.0, 1.0, 1.0), None)
+                {
+                    self.rt.DrawEllipse(
+                        &windows::Win32::Graphics::Direct2D::D2D1_ELLIPSE {
+                            point: D2D_POINT_2F { x: bcx, y: bcy },
+                            radiusX: br,
+                            radiusY: br,
+                        },
+                        &wb,
+                        1.1,
+                        None,
+                    );
                     let wide: Vec<u16> = badge_txt.encode_utf16().collect();
                     self.rt.DrawText(
                         &wide,
@@ -1054,9 +1393,17 @@ impl DockRenderer {
                     (DotStyle::Glow, false) => (3.6, 3.6),
                 };
                 let dot_alpha = if item.is_active {
-                    if is_dark { 0.98 } else { 0.94 }
+                    if is_dark {
+                        0.98
+                    } else {
+                        0.94
+                    }
                 } else {
-                    if is_dark { 0.65 } else { 0.50 }
+                    if is_dark {
+                        0.65
+                    } else {
+                        0.50
+                    }
                 };
                 let dot_rect = match config.position {
                     DockPosition::Bottom => {
@@ -1111,7 +1458,10 @@ impl DockRenderer {
                         radiusX: 5.0,
                         radiusY: 5.0,
                     };
-                    if let Ok(hb) = self.rt.CreateSolidColorBrush(&color(ar, ag, ab, 0.36), None) {
+                    if let Ok(hb) = self
+                        .rt
+                        .CreateSolidColorBrush(&color(ar, ag, ab, 0.36), None)
+                    {
                         self.rt.FillRoundedRectangle(&halo, &hb);
                     }
                 }
@@ -1127,7 +1477,13 @@ impl DockRenderer {
         }
     }
 
-    unsafe fn draw_squircle_bg(&self, dst: D2D_RECT_F, top: D2D1_COLOR_F, bot: D2D1_COLOR_F, rim_alpha: f32) -> (D2D_RECT_F, f32) {
+    unsafe fn draw_squircle_bg(
+        &self,
+        dst: D2D_RECT_F,
+        top: D2D1_COLOR_F,
+        bot: D2D1_COLOR_F,
+        rim_alpha: f32,
+    ) -> (D2D_RECT_F, f32) {
         let sz = (dst.right - dst.left).max(16.0);
         let pad = sz * 0.06;
         let sq = D2D_RECT_F {
@@ -1136,21 +1492,43 @@ impl DockRenderer {
             right: dst.right - pad,
             bottom: dst.bottom - pad,
         };
-        let rr = D2D1_ROUNDED_RECT { rect: sq, radiusX: sz * 0.22, radiusY: sz * 0.22 };
+        let rr = D2D1_ROUNDED_RECT {
+            rect: sq,
+            radiusX: sz * 0.22,
+            radiusY: sz * 0.22,
+        };
         let stops = [
-            D2D1_GRADIENT_STOP { position: 0.0, color: top },
-            D2D1_GRADIENT_STOP { position: 1.0, color: bot },
+            D2D1_GRADIENT_STOP {
+                position: 0.0,
+                color: top,
+            },
+            D2D1_GRADIENT_STOP {
+                position: 1.0,
+                color: bot,
+            },
         ];
-        if let Ok(sc) = self.rt.CreateGradientStopCollection(&stops, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP) {
+        if let Ok(sc) =
+            self.rt
+                .CreateGradientStopCollection(&stops, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP)
+        {
             let lg = D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES {
-                startPoint: D2D_POINT_2F { x: sq.left, y: sq.top },
-                endPoint: D2D_POINT_2F { x: sq.left, y: sq.bottom },
+                startPoint: D2D_POINT_2F {
+                    x: sq.left,
+                    y: sq.top,
+                },
+                endPoint: D2D_POINT_2F {
+                    x: sq.left,
+                    y: sq.bottom,
+                },
             };
             if let Ok(gb) = self.rt.CreateLinearGradientBrush(&lg, None, &sc) {
                 self.rt.FillRoundedRectangle(&rr, &gb);
             }
         }
-        if let Ok(rim) = self.rt.CreateSolidColorBrush(&color(1.0, 1.0, 1.0, rim_alpha), None) {
+        if let Ok(rim) = self
+            .rt
+            .CreateSolidColorBrush(&color(1.0, 1.0, 1.0, rim_alpha), None)
+        {
             self.rt.DrawRoundedRectangle(&rr, &rim, 0.9, None);
         }
         (sq, sq.right - sq.left)
@@ -1158,7 +1536,12 @@ impl DockRenderer {
 
     unsafe fn draw_finder_icon(&self, dst: D2D_RECT_F) {
         // Iconic macOS Big Sur / Sequoia dual-tone smiling Finder face squircle.
-        let (sq, w) = self.draw_squircle_bg(dst, color(0.24, 0.72, 1.0, 1.0), color(0.08, 0.44, 0.96, 1.0), 0.28);
+        let (sq, w) = self.draw_squircle_bg(
+            dst,
+            color(0.24, 0.72, 1.0, 1.0),
+            color(0.08, 0.44, 0.96, 1.0),
+            0.28,
+        );
         let cx = (sq.left + sq.right) * 0.5;
         let cy = (sq.top + sq.bottom) * 0.5;
         // Soft ice-white right half creating the signature split face silhouette.
@@ -1172,29 +1555,89 @@ impl DockRenderer {
             radiusX: w * 0.20,
             radiusY: w * 0.20,
         };
-        if let Ok(wb) = self.rt.CreateSolidColorBrush(&color(0.92, 0.96, 1.0, 0.96), None) {
+        if let Ok(wb) = self
+            .rt
+            .CreateSolidColorBrush(&color(0.92, 0.96, 1.0, 0.96), None)
+        {
             self.rt.FillRoundedRectangle(&right_rr, &wb);
             // Flatten the inner left edge cleanly so split line is crisp.
-            self.rt.FillRectangle(&D2D_RECT_F {
-                left: cx - w * 0.03,
-                top: sq.top + w * 0.01,
-                right: cx + w * 0.14,
-                bottom: sq.bottom - w * 0.01,
-            }, &wb);
+            self.rt.FillRectangle(
+                &D2D_RECT_F {
+                    left: cx - w * 0.03,
+                    top: sq.top + w * 0.01,
+                    right: cx + w * 0.14,
+                    bottom: sq.bottom - w * 0.01,
+                },
+                &wb,
+            );
         }
         // Subtle blue diagonal nose bridge seam
-        if let Ok(nb) = self.rt.CreateSolidColorBrush(&color(0.08, 0.40, 0.88, 0.92), None) {
+        if let Ok(nb) = self
+            .rt
+            .CreateSolidColorBrush(&color(0.08, 0.40, 0.88, 0.92), None)
+        {
             let sw = (w * 0.048).max(1.3);
-            self.rt.DrawLine(D2D_POINT_2F { x: cx + w * 0.02, y: sq.top + w * 0.16 }, D2D_POINT_2F { x: cx - w * 0.04, y: cy + w * 0.08 }, &nb, sw, None);
-            self.rt.DrawLine(D2D_POINT_2F { x: cx - w * 0.04, y: cy + w * 0.08 }, D2D_POINT_2F { x: cx + w * 0.05, y: cy + w * 0.10 }, &nb, sw, None);
+            self.rt.DrawLine(
+                D2D_POINT_2F {
+                    x: cx + w * 0.02,
+                    y: sq.top + w * 0.16,
+                },
+                D2D_POINT_2F {
+                    x: cx - w * 0.04,
+                    y: cy + w * 0.08,
+                },
+                &nb,
+                sw,
+                None,
+            );
+            self.rt.DrawLine(
+                D2D_POINT_2F {
+                    x: cx - w * 0.04,
+                    y: cy + w * 0.08,
+                },
+                D2D_POINT_2F {
+                    x: cx + w * 0.05,
+                    y: cy + w * 0.10,
+                },
+                &nb,
+                sw,
+                None,
+            );
         }
         // Dark crisp eyes & warm smile curve
-        if let Ok(kb) = self.rt.CreateSolidColorBrush(&color(0.09, 0.12, 0.18, 0.92), None) {
+        if let Ok(kb) = self
+            .rt
+            .CreateSolidColorBrush(&color(0.09, 0.12, 0.18, 0.92), None)
+        {
             let ew = (w * 0.052).max(1.4);
             // Left eye
-            self.rt.DrawLine(D2D_POINT_2F { x: cx - w * 0.22, y: sq.top + w * 0.28 }, D2D_POINT_2F { x: cx - w * 0.22, y: sq.top + w * 0.42 }, &kb, ew, None);
+            self.rt.DrawLine(
+                D2D_POINT_2F {
+                    x: cx - w * 0.22,
+                    y: sq.top + w * 0.28,
+                },
+                D2D_POINT_2F {
+                    x: cx - w * 0.22,
+                    y: sq.top + w * 0.42,
+                },
+                &kb,
+                ew,
+                None,
+            );
             // Right eye
-            self.rt.DrawLine(D2D_POINT_2F { x: cx + w * 0.22, y: sq.top + w * 0.28 }, D2D_POINT_2F { x: cx + w * 0.22, y: sq.top + w * 0.42 }, &kb, ew, None);
+            self.rt.DrawLine(
+                D2D_POINT_2F {
+                    x: cx + w * 0.22,
+                    y: sq.top + w * 0.28,
+                },
+                D2D_POINT_2F {
+                    x: cx + w * 0.22,
+                    y: sq.top + w * 0.42,
+                },
+                &kb,
+                ew,
+                None,
+            );
             // Smooth smiling arc across both halves
             let segs = 16;
             let sw = (w * 0.050).max(1.4);
@@ -1206,9 +1649,17 @@ impl DockRenderer {
                 let rx = w * 0.30;
                 let ry = w * 0.18;
                 self.rt.DrawLine(
-                    D2D_POINT_2F { x: cx - a0.cos() * rx, y: cy + w * 0.09 + a0.sin() * ry },
-                    D2D_POINT_2F { x: cx - a1.cos() * rx, y: cy + w * 0.09 + a1.sin() * ry },
-                    &kb, sw, None,
+                    D2D_POINT_2F {
+                        x: cx - a0.cos() * rx,
+                        y: cy + w * 0.09 + a0.sin() * ry,
+                    },
+                    D2D_POINT_2F {
+                        x: cx - a1.cos() * rx,
+                        y: cy + w * 0.09 + a1.sin() * ry,
+                    },
+                    &kb,
+                    sw,
+                    None,
                 );
             }
         }
@@ -1216,15 +1667,24 @@ impl DockRenderer {
 
     unsafe fn draw_chrome_icon(&self, dst: D2D_RECT_F) {
         // Glossy white macOS Big Sur squircle featuring the crisp tri-color Chrome wheel.
-        let (sq, w) = self.draw_squircle_bg(dst, color(1.0, 1.0, 1.0, 0.99), color(0.92, 0.93, 0.96, 0.99), 0.35);
+        let (sq, w) = self.draw_squircle_bg(
+            dst,
+            color(1.0, 1.0, 1.0, 0.99),
+            color(0.92, 0.93, 0.96, 0.99),
+            0.35,
+        );
         let cx = (sq.left + sq.right) * 0.5;
         let cy = (sq.top + sq.bottom) * 0.5;
         let r_mid = w * 0.265;
         let stroke = w * 0.175;
         let seg_cols = [
-            (-std::f32::consts::FRAC_PI_2 - 0.6, 2.094, color(0.92, 0.26, 0.21, 1.0)), // Red
-            (0.0 - 0.05, 2.094, color(0.98, 0.74, 0.02, 1.0)),                         // Yellow
-            (2.05, 2.094, color(0.20, 0.66, 0.33, 1.0)),                               // Green
+            (
+                -std::f32::consts::FRAC_PI_2 - 0.6,
+                2.094,
+                color(0.92, 0.26, 0.21, 1.0),
+            ), // Red
+            (0.0 - 0.05, 2.094, color(0.98, 0.74, 0.02, 1.0)), // Yellow
+            (2.05, 2.094, color(0.20, 0.66, 0.33, 1.0)),       // Green
         ];
         for (start, span, col) in seg_cols {
             if let Ok(b) = self.rt.CreateSolidColorBrush(&col, None) {
@@ -1233,33 +1693,58 @@ impl DockRenderer {
                     let a0 = start + (i as f32 / steps as f32) * span;
                     let a1 = start + ((i + 1) as f32 / steps as f32) * span;
                     self.rt.DrawLine(
-                        D2D_POINT_2F { x: cx + a0.cos() * r_mid, y: cy + a0.sin() * r_mid },
-                        D2D_POINT_2F { x: cx + a1.cos() * r_mid, y: cy + a1.sin() * r_mid },
-                        &b, stroke, None,
+                        D2D_POINT_2F {
+                            x: cx + a0.cos() * r_mid,
+                            y: cy + a0.sin() * r_mid,
+                        },
+                        D2D_POINT_2F {
+                            x: cx + a1.cos() * r_mid,
+                            y: cy + a1.sin() * r_mid,
+                        },
+                        &b,
+                        stroke,
+                        None,
                     );
                 }
             }
         }
         // White center ring + glossy blue orb
-        if let Ok(wb) = self.rt.CreateSolidColorBrush(&color(1.0, 1.0, 1.0, 1.0), None) {
-            self.rt.FillEllipse(&windows::Win32::Graphics::Direct2D::D2D1_ELLIPSE {
-                point: D2D_POINT_2F { x: cx, y: cy },
-                radiusX: w * 0.185,
-                radiusY: w * 0.185,
-            }, &wb);
+        if let Ok(wb) = self
+            .rt
+            .CreateSolidColorBrush(&color(1.0, 1.0, 1.0, 1.0), None)
+        {
+            self.rt.FillEllipse(
+                &windows::Win32::Graphics::Direct2D::D2D1_ELLIPSE {
+                    point: D2D_POINT_2F { x: cx, y: cy },
+                    radiusX: w * 0.185,
+                    radiusY: w * 0.185,
+                },
+                &wb,
+            );
         }
-        if let Ok(bb) = self.rt.CreateSolidColorBrush(&color(0.26, 0.52, 0.96, 1.0), None) {
-            self.rt.FillEllipse(&windows::Win32::Graphics::Direct2D::D2D1_ELLIPSE {
-                point: D2D_POINT_2F { x: cx, y: cy },
-                radiusX: w * 0.145,
-                radiusY: w * 0.145,
-            }, &bb);
+        if let Ok(bb) = self
+            .rt
+            .CreateSolidColorBrush(&color(0.26, 0.52, 0.96, 1.0), None)
+        {
+            self.rt.FillEllipse(
+                &windows::Win32::Graphics::Direct2D::D2D1_ELLIPSE {
+                    point: D2D_POINT_2F { x: cx, y: cy },
+                    radiusX: w * 0.145,
+                    radiusY: w * 0.145,
+                },
+                &bb,
+            );
         }
     }
 
     unsafe fn draw_edge_icon(&self, dst: D2D_RECT_F) {
         // Glossy white macOS Big Sur squircle with vibrant blue-teal wave compass swirl.
-        let (sq, w) = self.draw_squircle_bg(dst, color(1.0, 1.0, 1.0, 0.99), color(0.92, 0.94, 0.98, 0.99), 0.35);
+        let (sq, w) = self.draw_squircle_bg(
+            dst,
+            color(1.0, 1.0, 1.0, 0.99),
+            color(0.92, 0.94, 0.98, 0.99),
+            0.35,
+        );
         let cx = (sq.left + sq.right) * 0.5;
         let cy = (sq.top + sq.bottom) * 0.5;
         // Outer ocean blue-to-teal crescent ring
@@ -1277,53 +1762,110 @@ impl DockRenderer {
             };
             if let Ok(b) = self.rt.CreateSolidColorBrush(&col, None) {
                 self.rt.DrawLine(
-                    D2D_POINT_2F { x: cx + a0.cos() * r, y: cy + a0.sin() * r },
-                    D2D_POINT_2F { x: cx + a1.cos() * r, y: cy + a1.sin() * r },
-                    &b, sw, None,
+                    D2D_POINT_2F {
+                        x: cx + a0.cos() * r,
+                        y: cy + a0.sin() * r,
+                    },
+                    D2D_POINT_2F {
+                        x: cx + a1.cos() * r,
+                        y: cy + a1.sin() * r,
+                    },
+                    &b,
+                    sw,
+                    None,
                 );
             }
         }
         // Clean inner teal crest
-        if let Ok(wb) = self.rt.CreateSolidColorBrush(&color(1.0, 1.0, 1.0, 0.98), None) {
-            self.rt.FillEllipse(&windows::Win32::Graphics::Direct2D::D2D1_ELLIPSE {
-                point: D2D_POINT_2F { x: cx + w * 0.03, y: cy + w * 0.02 },
-                radiusX: w * 0.145,
-                radiusY: w * 0.145,
-            }, &wb);
+        if let Ok(wb) = self
+            .rt
+            .CreateSolidColorBrush(&color(1.0, 1.0, 1.0, 0.98), None)
+        {
+            self.rt.FillEllipse(
+                &windows::Win32::Graphics::Direct2D::D2D1_ELLIPSE {
+                    point: D2D_POINT_2F {
+                        x: cx + w * 0.03,
+                        y: cy + w * 0.02,
+                    },
+                    radiusX: w * 0.145,
+                    radiusY: w * 0.145,
+                },
+                &wb,
+            );
         }
     }
 
     unsafe fn draw_vscode_icon(&self, dst: D2D_RECT_F) {
         // Deep slate-navy macOS squircle with the crisp sky-blue VS Code ribbon.
-        let (sq, w) = self.draw_squircle_bg(dst, color(0.16, 0.19, 0.28, 1.0), color(0.09, 0.11, 0.17, 1.0), 0.25);
+        let (sq, w) = self.draw_squircle_bg(
+            dst,
+            color(0.16, 0.19, 0.28, 1.0),
+            color(0.09, 0.11, 0.17, 1.0),
+            0.25,
+        );
         let cx = (sq.left + sq.right) * 0.5;
         let cy = (sq.top + sq.bottom) * 0.5;
         let sw = (w * 0.135).max(3.2);
-        if let Ok(b1) = self.rt.CreateSolidColorBrush(&color(0.08, 0.54, 0.96, 1.0), None) {
+        if let Ok(b1) = self
+            .rt
+            .CreateSolidColorBrush(&color(0.08, 0.54, 0.96, 1.0), None)
+        {
             self.rt.DrawLine(
-                D2D_POINT_2F { x: cx - w * 0.26, y: cy + w * 0.16 },
-                D2D_POINT_2F { x: cx + w * 0.18, y: cy - w * 0.24 },
-                &b1, sw, None,
+                D2D_POINT_2F {
+                    x: cx - w * 0.26,
+                    y: cy + w * 0.16,
+                },
+                D2D_POINT_2F {
+                    x: cx + w * 0.18,
+                    y: cy - w * 0.24,
+                },
+                &b1,
+                sw,
+                None,
             );
         }
-        if let Ok(b2) = self.rt.CreateSolidColorBrush(&color(0.18, 0.68, 1.0, 1.0), None) {
+        if let Ok(b2) = self
+            .rt
+            .CreateSolidColorBrush(&color(0.18, 0.68, 1.0, 1.0), None)
+        {
             self.rt.DrawLine(
-                D2D_POINT_2F { x: cx - w * 0.26, y: cy - w * 0.16 },
-                D2D_POINT_2F { x: cx + w * 0.18, y: cy + w * 0.24 },
-                &b2, sw, None,
+                D2D_POINT_2F {
+                    x: cx - w * 0.26,
+                    y: cy - w * 0.16,
+                },
+                D2D_POINT_2F {
+                    x: cx + w * 0.18,
+                    y: cy + w * 0.24,
+                },
+                &b2,
+                sw,
+                None,
             );
             // Vertical right spine
             self.rt.DrawLine(
-                D2D_POINT_2F { x: cx + w * 0.22, y: cy - w * 0.24 },
-                D2D_POINT_2F { x: cx + w * 0.22, y: cy + w * 0.24 },
-                &b2, sw * 1.15, None,
+                D2D_POINT_2F {
+                    x: cx + w * 0.22,
+                    y: cy - w * 0.24,
+                },
+                D2D_POINT_2F {
+                    x: cx + w * 0.22,
+                    y: cy + w * 0.24,
+                },
+                &b2,
+                sw * 1.15,
+                None,
             );
         }
     }
 
     unsafe fn draw_notes_icon(&self, dst: D2D_RECT_F) {
         // Iconic macOS Big Sur Notes squircle: warm amber header over crisp lined paper.
-        let (sq, w) = self.draw_squircle_bg(dst, color(1.0, 0.99, 0.95, 1.0), color(0.95, 0.93, 0.88, 1.0), 0.30);
+        let (sq, w) = self.draw_squircle_bg(
+            dst,
+            color(1.0, 0.99, 0.95, 1.0),
+            color(0.95, 0.93, 0.88, 1.0),
+            0.30,
+        );
         // Warm golden header band across top 26%
         let header_h = w * 0.27;
         let hdr_rr = D2D1_ROUNDED_RECT {
@@ -1336,24 +1878,41 @@ impl DockRenderer {
             radiusX: w * 0.20,
             radiusY: w * 0.20,
         };
-        if let Ok(yb) = self.rt.CreateSolidColorBrush(&color(0.99, 0.78, 0.16, 1.0), None) {
+        if let Ok(yb) = self
+            .rt
+            .CreateSolidColorBrush(&color(0.99, 0.78, 0.16, 1.0), None)
+        {
             self.rt.FillRoundedRectangle(&hdr_rr, &yb);
             // Square off bottom edge of header band
-            self.rt.FillRectangle(&D2D_RECT_F {
-                left: sq.left,
-                top: sq.top + header_h * 0.55,
-                right: sq.right,
-                bottom: sq.top + header_h,
-            }, &yb);
+            self.rt.FillRectangle(
+                &D2D_RECT_F {
+                    left: sq.left,
+                    top: sq.top + header_h * 0.55,
+                    right: sq.right,
+                    bottom: sq.top + header_h,
+                },
+                &yb,
+            );
         }
         // Subtle dashed perforation & clean horizontal notebook lines
-        if let Ok(lb) = self.rt.CreateSolidColorBrush(&color(0.76, 0.74, 0.68, 0.65), None) {
+        if let Ok(lb) = self
+            .rt
+            .CreateSolidColorBrush(&color(0.76, 0.74, 0.68, 0.65), None)
+        {
             for r_i in 0..3 {
                 let ly = sq.top + header_h + w * (0.17 + r_i as f32 * 0.19);
                 self.rt.DrawLine(
-                    D2D_POINT_2F { x: sq.left + w * 0.14, y: ly },
-                    D2D_POINT_2F { x: sq.right - w * 0.14, y: ly },
-                    &lb, (w * 0.028).max(1.0), None,
+                    D2D_POINT_2F {
+                        x: sq.left + w * 0.14,
+                        y: ly,
+                    },
+                    D2D_POINT_2F {
+                        x: sq.right - w * 0.14,
+                        y: ly,
+                    },
+                    &lb,
+                    (w * 0.028).max(1.0),
+                    None,
                 );
             }
         }
@@ -1361,7 +1920,12 @@ impl DockRenderer {
 
     unsafe fn draw_trash_icon(&self, dst: D2D_RECT_F) {
         // Authentic macOS frosted-silver tapered mesh Trash Can (with crumpled paper when non-empty).
-        let (sq, w) = self.draw_squircle_bg(dst, color(0.96, 0.97, 0.99, 0.96), color(0.82, 0.85, 0.90, 0.96), 0.35);
+        let (sq, w) = self.draw_squircle_bg(
+            dst,
+            color(0.96, 0.97, 0.99, 0.96),
+            color(0.82, 0.85, 0.90, 0.96),
+            0.35,
+        );
         let cx = (sq.left + sq.right) * 0.5;
         let top = sq.top + w * 0.24;
         let bot = sq.bottom - w * 0.14;
@@ -1370,17 +1934,32 @@ impl DockRenderer {
 
         // Crumpled paper hints peeking out when Recycle Bin has items (cached — zero per-frame Win32 calls)
         if TRASH_NONEMPTY.load(Ordering::Relaxed) {
-            if let Ok(pb) = self.rt.CreateSolidColorBrush(&color(1.0, 1.0, 1.0, 0.96), None) {
-                self.rt.FillEllipse(&windows::Win32::Graphics::Direct2D::D2D1_ELLIPSE {
-                    point: D2D_POINT_2F { x: cx - w * 0.07, y: top - w * 0.01 },
-                    radiusX: w * 0.11,
-                    radiusY: w * 0.09,
-                }, &pb);
-                self.rt.FillEllipse(&windows::Win32::Graphics::Direct2D::D2D1_ELLIPSE {
-                    point: D2D_POINT_2F { x: cx + w * 0.09, y: top + w * 0.01 },
-                    radiusX: w * 0.09,
-                    radiusY: w * 0.08,
-                }, &pb);
+            if let Ok(pb) = self
+                .rt
+                .CreateSolidColorBrush(&color(1.0, 1.0, 1.0, 0.96), None)
+            {
+                self.rt.FillEllipse(
+                    &windows::Win32::Graphics::Direct2D::D2D1_ELLIPSE {
+                        point: D2D_POINT_2F {
+                            x: cx - w * 0.07,
+                            y: top - w * 0.01,
+                        },
+                        radiusX: w * 0.11,
+                        radiusY: w * 0.09,
+                    },
+                    &pb,
+                );
+                self.rt.FillEllipse(
+                    &windows::Win32::Graphics::Direct2D::D2D1_ELLIPSE {
+                        point: D2D_POINT_2F {
+                            x: cx + w * 0.09,
+                            y: top + w * 0.01,
+                        },
+                        radiusX: w * 0.09,
+                        radiusY: w * 0.08,
+                    },
+                    &pb,
+                );
             }
         }
 
@@ -1395,111 +1974,259 @@ impl DockRenderer {
             radiusX: w * 0.08,
             radiusY: w * 0.08,
         };
-        if let Ok(sb) = self.rt.CreateSolidColorBrush(&color(0.74, 0.77, 0.83, 0.95), None) {
+        if let Ok(sb) = self
+            .rt
+            .CreateSolidColorBrush(&color(0.74, 0.77, 0.83, 0.95), None)
+        {
             self.rt.FillRoundedRectangle(&body, &sb);
         }
         // Subtle vertical metallic ribs
-        if let Ok(rb) = self.rt.CreateSolidColorBrush(&color(0.95, 0.96, 0.98, 0.72), None) {
+        if let Ok(rb) = self
+            .rt
+            .CreateSolidColorBrush(&color(0.95, 0.96, 0.98, 0.72), None)
+        {
             for k in -2..=2 {
                 let lx = cx + k as f32 * (w * 0.085);
                 self.rt.DrawLine(
-                    D2D_POINT_2F { x: lx, y: top + w * 0.10 },
-                    D2D_POINT_2F { x: lx, y: bot - w * 0.06 },
-                    &rb, (w * 0.025).max(0.9), None,
+                    D2D_POINT_2F {
+                        x: lx,
+                        y: top + w * 0.10,
+                    },
+                    D2D_POINT_2F {
+                        x: lx,
+                        y: bot - w * 0.06,
+                    },
+                    &rb,
+                    (w * 0.025).max(0.9),
+                    None,
                 );
             }
         }
         // Glossy metallic oval rim at the top of the basket
-        if let Ok(rim) = self.rt.CreateSolidColorBrush(&color(0.62, 0.66, 0.73, 0.95), None) {
-            self.rt.FillEllipse(&windows::Win32::Graphics::Direct2D::D2D1_ELLIPSE {
-                point: D2D_POINT_2F { x: cx, y: top + w * 0.03 },
-                radiusX: tw * 0.48,
-                radiusY: w * 0.065,
-            }, &rim);
+        if let Ok(rim) = self
+            .rt
+            .CreateSolidColorBrush(&color(0.62, 0.66, 0.73, 0.95), None)
+        {
+            self.rt.FillEllipse(
+                &windows::Win32::Graphics::Direct2D::D2D1_ELLIPSE {
+                    point: D2D_POINT_2F {
+                        x: cx,
+                        y: top + w * 0.03,
+                    },
+                    radiusX: tw * 0.48,
+                    radiusY: w * 0.065,
+                },
+                &rim,
+            );
         }
-        if let Ok(inner) = self.rt.CreateSolidColorBrush(&color(0.42, 0.46, 0.52, 0.85), None) {
-            self.rt.FillEllipse(&windows::Win32::Graphics::Direct2D::D2D1_ELLIPSE {
-                point: D2D_POINT_2F { x: cx, y: top + w * 0.03 },
-                radiusX: tw * 0.38,
-                radiusY: w * 0.042,
-            }, &inner);
+        if let Ok(inner) = self
+            .rt
+            .CreateSolidColorBrush(&color(0.42, 0.46, 0.52, 0.85), None)
+        {
+            self.rt.FillEllipse(
+                &windows::Win32::Graphics::Direct2D::D2D1_ELLIPSE {
+                    point: D2D_POINT_2F {
+                        x: cx,
+                        y: top + w * 0.03,
+                    },
+                    radiusX: tw * 0.38,
+                    radiusY: w * 0.042,
+                },
+                &inner,
+            );
         }
     }
 
     unsafe fn draw_copilot_icon(&self, dst: D2D_RECT_F) {
-        let (sq, w) = self.draw_squircle_bg(dst, color(1.0, 1.0, 1.0, 0.99), color(0.92, 0.94, 0.99, 0.99), 0.35);
+        let (sq, w) = self.draw_squircle_bg(
+            dst,
+            color(1.0, 1.0, 1.0, 0.99),
+            color(0.92, 0.94, 0.99, 0.99),
+            0.35,
+        );
         let cx = (sq.left + sq.right) * 0.5;
         let cy = (sq.top + sq.bottom) * 0.5;
         // Vibrant Copilot overlapping dual-lobe ribbon mark (blue/teal/purple/coral).
         let lobes: [(f32, f32, f32, f32, D2D1_COLOR_F); 4] = [
-            (-w * 0.14, -w * 0.10, w * 0.19, w * 0.19, color(0.18, 0.80, 0.72, 0.95)),
-            (w * 0.12, -w * 0.12, w * 0.19, w * 0.19, color(0.24, 0.52, 0.98, 0.95)),
-            (-w * 0.12, w * 0.12, w * 0.19, w * 0.19, color(0.98, 0.42, 0.56, 0.94)),
-            (w * 0.14, w * 0.10, w * 0.19, w * 0.19, color(0.62, 0.38, 0.96, 0.95)),
+            (
+                -w * 0.14,
+                -w * 0.10,
+                w * 0.19,
+                w * 0.19,
+                color(0.18, 0.80, 0.72, 0.95),
+            ),
+            (
+                w * 0.12,
+                -w * 0.12,
+                w * 0.19,
+                w * 0.19,
+                color(0.24, 0.52, 0.98, 0.95),
+            ),
+            (
+                -w * 0.12,
+                w * 0.12,
+                w * 0.19,
+                w * 0.19,
+                color(0.98, 0.42, 0.56, 0.94),
+            ),
+            (
+                w * 0.14,
+                w * 0.10,
+                w * 0.19,
+                w * 0.19,
+                color(0.62, 0.38, 0.96, 0.95),
+            ),
         ];
         for (dx, dy, rx, ry, c) in lobes {
             if let Ok(b) = self.rt.CreateSolidColorBrush(&c, None) {
-                self.rt.FillEllipse(&windows::Win32::Graphics::Direct2D::D2D1_ELLIPSE {
-                    point: D2D_POINT_2F { x: cx + dx, y: cy + dy },
-                    radiusX: rx,
-                    radiusY: ry,
-                }, &b);
+                self.rt.FillEllipse(
+                    &windows::Win32::Graphics::Direct2D::D2D1_ELLIPSE {
+                        point: D2D_POINT_2F {
+                            x: cx + dx,
+                            y: cy + dy,
+                        },
+                        radiusX: rx,
+                        radiusY: ry,
+                    },
+                    &b,
+                );
             }
         }
         // Center cutout highlight giving the signature ribbon twist.
-        if let Ok(cb) = self.rt.CreateSolidColorBrush(&color(1.0, 1.0, 1.0, 0.92), None) {
-            self.rt.FillEllipse(&windows::Win32::Graphics::Direct2D::D2D1_ELLIPSE {
-                point: D2D_POINT_2F { x: cx, y: cy },
-                radiusX: w * 0.11,
-                radiusY: w * 0.08,
-            }, &cb);
+        if let Ok(cb) = self
+            .rt
+            .CreateSolidColorBrush(&color(1.0, 1.0, 1.0, 0.92), None)
+        {
+            self.rt.FillEllipse(
+                &windows::Win32::Graphics::Direct2D::D2D1_ELLIPSE {
+                    point: D2D_POINT_2F { x: cx, y: cy },
+                    radiusX: w * 0.11,
+                    radiusY: w * 0.08,
+                },
+                &cb,
+            );
         }
     }
 
     unsafe fn draw_outlook_icon(&self, dst: D2D_RECT_F) {
-        let (sq, w) = self.draw_squircle_bg(dst, color(0.20, 0.66, 1.0, 1.0), color(0.06, 0.42, 0.92, 1.0), 0.25);
+        let (sq, w) = self.draw_squircle_bg(
+            dst,
+            color(0.20, 0.66, 1.0, 1.0),
+            color(0.06, 0.42, 0.92, 1.0),
+            0.25,
+        );
         let cx = (sq.left + sq.right) * 0.5;
         let cy = (sq.top + sq.bottom) * 0.5;
         let ew = w * 0.62;
         let eh = w * 0.44;
-        let er = D2D_RECT_F { left: cx - ew * 0.5, top: cy - eh * 0.5, right: cx + ew * 0.5, bottom: cy + eh * 0.5 };
-        if let Ok(wb) = self.rt.CreateSolidColorBrush(&color(1.0, 1.0, 1.0, 0.98), None) {
-            self.rt.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: er, radiusX: w * 0.06, radiusY: w * 0.06 }, &wb);
+        let er = D2D_RECT_F {
+            left: cx - ew * 0.5,
+            top: cy - eh * 0.5,
+            right: cx + ew * 0.5,
+            bottom: cy + eh * 0.5,
+        };
+        if let Ok(wb) = self
+            .rt
+            .CreateSolidColorBrush(&color(1.0, 1.0, 1.0, 0.98), None)
+        {
+            self.rt.FillRoundedRectangle(
+                &D2D1_ROUNDED_RECT {
+                    rect: er,
+                    radiusX: w * 0.06,
+                    radiusY: w * 0.06,
+                },
+                &wb,
+            );
         }
-        if let Ok(lb) = self.rt.CreateSolidColorBrush(&color(0.08, 0.46, 0.92, 0.85), None) {
-            self.rt.DrawLine(D2D_POINT_2F { x: er.left + w * 0.04, y: er.top + w * 0.05 }, D2D_POINT_2F { x: cx, y: cy + w * 0.03 }, &lb, (w * 0.042).max(1.2), None);
-            self.rt.DrawLine(D2D_POINT_2F { x: er.right - w * 0.04, y: er.top + w * 0.05 }, D2D_POINT_2F { x: cx, y: cy + w * 0.03 }, &lb, (w * 0.042).max(1.2), None);
+        if let Ok(lb) = self
+            .rt
+            .CreateSolidColorBrush(&color(0.08, 0.46, 0.92, 0.85), None)
+        {
+            self.rt.DrawLine(
+                D2D_POINT_2F {
+                    x: er.left + w * 0.04,
+                    y: er.top + w * 0.05,
+                },
+                D2D_POINT_2F {
+                    x: cx,
+                    y: cy + w * 0.03,
+                },
+                &lb,
+                (w * 0.042).max(1.2),
+                None,
+            );
+            self.rt.DrawLine(
+                D2D_POINT_2F {
+                    x: er.right - w * 0.04,
+                    y: er.top + w * 0.05,
+                },
+                D2D_POINT_2F {
+                    x: cx,
+                    y: cy + w * 0.03,
+                },
+                &lb,
+                (w * 0.042).max(1.2),
+                None,
+            );
         }
     }
 
     unsafe fn draw_photos_icon(&self, dst: D2D_RECT_F) {
-        let (sq, w) = self.draw_squircle_bg(dst, color(1.0, 1.0, 1.0, 0.99), color(0.93, 0.94, 0.97, 0.99), 0.35);
+        let (sq, w) = self.draw_squircle_bg(
+            dst,
+            color(1.0, 1.0, 1.0, 0.99),
+            color(0.93, 0.94, 0.97, 0.99),
+            0.35,
+        );
         let cx = (sq.left + sq.right) * 0.5;
         let cy = (sq.top + sq.bottom) * 0.5;
         let petal_colors: [(f32, f32, f32); 8] = [
-            (0.98, 0.62, 0.14), (0.98, 0.82, 0.16), (0.48, 0.82, 0.32), (0.18, 0.72, 0.68),
-            (0.18, 0.54, 0.96), (0.58, 0.38, 0.92), (0.92, 0.32, 0.64), (0.96, 0.36, 0.32),
+            (0.98, 0.62, 0.14),
+            (0.98, 0.82, 0.16),
+            (0.48, 0.82, 0.32),
+            (0.18, 0.72, 0.68),
+            (0.18, 0.54, 0.96),
+            (0.58, 0.38, 0.92),
+            (0.92, 0.32, 0.64),
+            (0.96, 0.36, 0.32),
         ];
         let dist = w * 0.185;
         for (i, (r, g, b)) in petal_colors.iter().enumerate() {
             let a = (i as f32) * std::f32::consts::FRAC_PI_4;
-            if let Ok(pb) = self.rt.CreateSolidColorBrush(&color(*r, *g, *b, 0.78), None) {
-                self.rt.FillEllipse(&windows::Win32::Graphics::Direct2D::D2D1_ELLIPSE {
-                    point: D2D_POINT_2F { x: cx + a.cos() * dist, y: cy + a.sin() * dist },
-                    radiusX: w * 0.135,
-                    radiusY: w * 0.135,
-                }, &pb);
+            if let Ok(pb) = self
+                .rt
+                .CreateSolidColorBrush(&color(*r, *g, *b, 0.78), None)
+            {
+                self.rt.FillEllipse(
+                    &windows::Win32::Graphics::Direct2D::D2D1_ELLIPSE {
+                        point: D2D_POINT_2F {
+                            x: cx + a.cos() * dist,
+                            y: cy + a.sin() * dist,
+                        },
+                        radiusX: w * 0.135,
+                        radiusY: w * 0.135,
+                    },
+                    &pb,
+                );
             }
         }
     }
 
     unsafe fn draw_snip_icon(&self, dst: D2D_RECT_F) {
-        let (sq, w) = self.draw_squircle_bg(dst, color(0.98, 0.36, 0.52, 1.0), color(0.84, 0.20, 0.42, 1.0), 0.28);
+        let (sq, w) = self.draw_squircle_bg(
+            dst,
+            color(0.98, 0.36, 0.52, 1.0),
+            color(0.84, 0.20, 0.42, 1.0),
+            0.28,
+        );
         let cx = (sq.left + sq.right) * 0.5;
         let cy = (sq.top + sq.bottom) * 0.5;
         let b = w * 0.25;
         let sw = (w * 0.065).max(1.8);
-        if let Ok(wb) = self.rt.CreateSolidColorBrush(&color(1.0, 1.0, 1.0, 0.97), None) {
+        if let Ok(wb) = self
+            .rt
+            .CreateSolidColorBrush(&color(1.0, 1.0, 1.0, 0.97), None)
+        {
             // Dashed-feel crop frame corners
             let corners = [
                 (cx - b, cy - b, 1.0, 1.0),
@@ -1509,37 +2236,86 @@ impl DockRenderer {
             ];
             let arm = w * 0.16;
             for (px, py, dx, dy) in corners {
-                self.rt.DrawLine(D2D_POINT_2F { x: px, y: py }, D2D_POINT_2F { x: px + dx * arm, y: py }, &wb, sw, None);
-                self.rt.DrawLine(D2D_POINT_2F { x: px, y: py }, D2D_POINT_2F { x: px, y: py + dy * arm }, &wb, sw, None);
+                self.rt.DrawLine(
+                    D2D_POINT_2F { x: px, y: py },
+                    D2D_POINT_2F {
+                        x: px + dx * arm,
+                        y: py,
+                    },
+                    &wb,
+                    sw,
+                    None,
+                );
+                self.rt.DrawLine(
+                    D2D_POINT_2F { x: px, y: py },
+                    D2D_POINT_2F {
+                        x: px,
+                        y: py + dy * arm,
+                    },
+                    &wb,
+                    sw,
+                    None,
+                );
             }
-            self.rt.FillEllipse(&windows::Win32::Graphics::Direct2D::D2D1_ELLIPSE {
-                point: D2D_POINT_2F { x: cx, y: cy },
-                radiusX: w * 0.09,
-                radiusY: w * 0.09,
-            }, &wb);
+            self.rt.FillEllipse(
+                &windows::Win32::Graphics::Direct2D::D2D1_ELLIPSE {
+                    point: D2D_POINT_2F { x: cx, y: cy },
+                    radiusX: w * 0.09,
+                    radiusY: w * 0.09,
+                },
+                &wb,
+            );
         }
     }
 
     unsafe fn draw_store_icon(&self, dst: D2D_RECT_F) {
-        let (sq, w) = self.draw_squircle_bg(dst, color(0.14, 0.72, 1.0, 1.0), color(0.06, 0.44, 0.96, 1.0), 0.28);
+        let (sq, w) = self.draw_squircle_bg(
+            dst,
+            color(0.14, 0.72, 1.0, 1.0),
+            color(0.06, 0.44, 0.96, 1.0),
+            0.28,
+        );
         let cx = (sq.left + sq.right) * 0.5;
         let cy = (sq.top + sq.bottom) * 0.5;
         let bw = w * 0.54;
         let bh = w * 0.44;
-        let br = D2D_RECT_F { left: cx - bw * 0.5, top: cy - bh * 0.34, right: cx + bw * 0.5, bottom: cy + bh * 0.66 };
-        if let Ok(wb) = self.rt.CreateSolidColorBrush(&color(1.0, 1.0, 1.0, 0.96), None) {
+        let br = D2D_RECT_F {
+            left: cx - bw * 0.5,
+            top: cy - bh * 0.34,
+            right: cx + bw * 0.5,
+            bottom: cy + bh * 0.66,
+        };
+        if let Ok(wb) = self
+            .rt
+            .CreateSolidColorBrush(&color(1.0, 1.0, 1.0, 0.96), None)
+        {
             // Shopping bag handle arc
             let hr = w * 0.14;
             for s in 0..8 {
                 let a0 = std::f32::consts::PI * (s as f32 / 8.0);
                 let a1 = std::f32::consts::PI * ((s + 1) as f32 / 8.0);
                 self.rt.DrawLine(
-                    D2D_POINT_2F { x: cx + a0.cos() * hr, y: br.top - a0.sin() * hr },
-                    D2D_POINT_2F { x: cx + a1.cos() * hr, y: br.top - a1.sin() * hr },
-                    &wb, (w * 0.055).max(1.5), None,
+                    D2D_POINT_2F {
+                        x: cx + a0.cos() * hr,
+                        y: br.top - a0.sin() * hr,
+                    },
+                    D2D_POINT_2F {
+                        x: cx + a1.cos() * hr,
+                        y: br.top - a1.sin() * hr,
+                    },
+                    &wb,
+                    (w * 0.055).max(1.5),
+                    None,
                 );
             }
-            self.rt.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: br, radiusX: w * 0.07, radiusY: w * 0.07 }, &wb);
+            self.rt.FillRoundedRectangle(
+                &D2D1_ROUNDED_RECT {
+                    rect: br,
+                    radiusX: w * 0.07,
+                    radiusY: w * 0.07,
+                },
+                &wb,
+            );
         }
         // 2x2 playful tile squares inside bag
         let tiles = [
@@ -1551,12 +2327,15 @@ impl DockRenderer {
         for (dx, dy, tc) in tiles {
             if let Ok(tb) = self.rt.CreateSolidColorBrush(&tc, None) {
                 let s = w * 0.11;
-                self.rt.FillRectangle(&D2D_RECT_F {
-                    left: cx + dx * w,
-                    top: br.top + (0.14 + dy) * w,
-                    right: cx + dx * w + s,
-                    bottom: br.top + (0.14 + dy) * w + s,
-                }, &tb);
+                self.rt.FillRectangle(
+                    &D2D_RECT_F {
+                        left: cx + dx * w,
+                        top: br.top + (0.14 + dy) * w,
+                        right: cx + dx * w + s,
+                        bottom: br.top + (0.14 + dy) * w + s,
+                    },
+                    &tb,
+                );
             }
         }
     }
@@ -1581,7 +2360,10 @@ impl DockRenderer {
             radiusX: sz * 0.06,
             radiusY: sz * 0.06,
         };
-        if let Ok(tb) = self.rt.CreateSolidColorBrush(&color(0.22, 0.56, 0.92, 1.0), None) {
+        if let Ok(tb) = self
+            .rt
+            .CreateSolidColorBrush(&color(0.22, 0.56, 0.92, 1.0), None)
+        {
             self.rt.FillRoundedRectangle(&tab, &tb);
         }
         // Back body
@@ -1595,7 +2377,10 @@ impl DockRenderer {
             radiusX: sz * 0.09,
             radiusY: sz * 0.09,
         };
-        if let Ok(bb) = self.rt.CreateSolidColorBrush(&color(0.18, 0.50, 0.86, 1.0), None) {
+        if let Ok(bb) = self
+            .rt
+            .CreateSolidColorBrush(&color(0.18, 0.50, 0.86, 1.0), None)
+        {
             self.rt.FillRoundedRectangle(&back, &bb);
         }
         // Front sky-blue folder sheet
@@ -1609,14 +2394,26 @@ impl DockRenderer {
             radiusX: sz * 0.09,
             radiusY: sz * 0.09,
         };
-        if let Ok(fb) = self.rt.CreateSolidColorBrush(&color(0.42, 0.75, 0.98, 1.0), None) {
+        if let Ok(fb) = self
+            .rt
+            .CreateSolidColorBrush(&color(0.42, 0.75, 0.98, 1.0), None)
+        {
             self.rt.FillRoundedRectangle(&front, &fb);
         }
         // Subtle glossy top rim on front sheet
-        if let Ok(hb) = self.rt.CreateSolidColorBrush(&color(1.0, 1.0, 1.0, 0.35), None) {
+        if let Ok(hb) = self
+            .rt
+            .CreateSolidColorBrush(&color(1.0, 1.0, 1.0, 0.35), None)
+        {
             self.rt.DrawLine(
-                D2D_POINT_2F { x: left + sz * 0.07, y: top + sz * 0.19 },
-                D2D_POINT_2F { x: right - sz * 0.07, y: top + sz * 0.19 },
+                D2D_POINT_2F {
+                    x: left + sz * 0.07,
+                    y: top + sz * 0.19,
+                },
+                D2D_POINT_2F {
+                    x: right - sz * 0.07,
+                    y: top + sz * 0.19,
+                },
                 &hb,
                 1.0,
                 None,
@@ -1627,24 +2424,45 @@ impl DockRenderer {
         let cy = (top + sz * 0.18 + bottom) * 0.5;
         let ar = w * 0.18;
         let sw = (sz * 0.065).max(1.8);
-        if let Ok(ab) = self.rt.CreateSolidColorBrush(&color(0.10, 0.36, 0.68, 0.88), None) {
+        if let Ok(ab) = self
+            .rt
+            .CreateSolidColorBrush(&color(0.10, 0.36, 0.68, 0.88), None)
+        {
             self.rt.DrawLine(
-                D2D_POINT_2F { x: cx, y: cy - ar * 0.95 },
-                D2D_POINT_2F { x: cx, y: cy + ar * 0.65 },
+                D2D_POINT_2F {
+                    x: cx,
+                    y: cy - ar * 0.95,
+                },
+                D2D_POINT_2F {
+                    x: cx,
+                    y: cy + ar * 0.65,
+                },
                 &ab,
                 sw,
                 None,
             );
             self.rt.DrawLine(
-                D2D_POINT_2F { x: cx - ar * 0.72, y: cy + ar * 0.05 },
-                D2D_POINT_2F { x: cx, y: cy + ar * 0.78 },
+                D2D_POINT_2F {
+                    x: cx - ar * 0.72,
+                    y: cy + ar * 0.05,
+                },
+                D2D_POINT_2F {
+                    x: cx,
+                    y: cy + ar * 0.78,
+                },
                 &ab,
                 sw,
                 None,
             );
             self.rt.DrawLine(
-                D2D_POINT_2F { x: cx + ar * 0.72, y: cy + ar * 0.05 },
-                D2D_POINT_2F { x: cx, y: cy + ar * 0.78 },
+                D2D_POINT_2F {
+                    x: cx + ar * 0.72,
+                    y: cy + ar * 0.05,
+                },
+                D2D_POINT_2F {
+                    x: cx,
+                    y: cy + ar * 0.78,
+                },
                 &ab,
                 sw,
                 None,
@@ -1653,25 +2471,45 @@ impl DockRenderer {
     }
 
     unsafe fn draw_clock_icon(&self, dst: D2D_RECT_F) {
-        let (sq, w) = self.draw_squircle_bg(dst, color(0.14, 0.15, 0.18, 1.0), color(0.08, 0.09, 0.11, 1.0), 0.22);
+        let (sq, w) = self.draw_squircle_bg(
+            dst,
+            color(0.14, 0.15, 0.18, 1.0),
+            color(0.08, 0.09, 0.11, 1.0),
+            0.22,
+        );
         let cx = (sq.left + sq.right) * 0.5;
         let cy = (sq.top + sq.bottom) * 0.5;
         let rad = w * 0.38;
-        if let Ok(wb) = self.rt.CreateSolidColorBrush(&color(1.0, 1.0, 1.0, 0.98), None) {
-            self.rt.FillEllipse(&windows::Win32::Graphics::Direct2D::D2D1_ELLIPSE {
-                point: D2D_POINT_2F { x: cx, y: cy },
-                radiusX: rad,
-                radiusY: rad,
-            }, &wb);
+        if let Ok(wb) = self
+            .rt
+            .CreateSolidColorBrush(&color(1.0, 1.0, 1.0, 0.98), None)
+        {
+            self.rt.FillEllipse(
+                &windows::Win32::Graphics::Direct2D::D2D1_ELLIPSE {
+                    point: D2D_POINT_2F { x: cx, y: cy },
+                    radiusX: rad,
+                    radiusY: rad,
+                },
+                &wb,
+            );
         }
         // Subtle 12/3/6/9 dial ticks
-        if let Ok(tb) = self.rt.CreateSolidColorBrush(&color(0.45, 0.47, 0.52, 0.8), None) {
+        if let Ok(tb) = self
+            .rt
+            .CreateSolidColorBrush(&color(0.45, 0.47, 0.52, 0.8), None)
+        {
             for k in 0..4 {
                 let ang = k as f32 * std::f32::consts::FRAC_PI_2;
                 let (sa, ca) = ang.sin_cos();
                 self.rt.DrawLine(
-                    D2D_POINT_2F { x: cx + ca * rad * 0.74, y: cy + sa * rad * 0.74 },
-                    D2D_POINT_2F { x: cx + ca * rad * 0.90, y: cy + sa * rad * 0.90 },
+                    D2D_POINT_2F {
+                        x: cx + ca * rad * 0.74,
+                        y: cy + sa * rad * 0.74,
+                    },
+                    D2D_POINT_2F {
+                        x: cx + ca * rad * 0.90,
+                        y: cy + sa * rad * 0.90,
+                    },
                     &tb,
                     (w * 0.025).max(0.8),
                     None,
@@ -1688,45 +2526,83 @@ impl DockRenderer {
         let min_ang = (min_f / 60.0) * pi2 - std::f32::consts::FRAC_PI_2;
         let sec_ang = (sec_f / 60.0) * pi2 - std::f32::consts::FRAC_PI_2;
 
-        if let Ok(kb) = self.rt.CreateSolidColorBrush(&color(0.10, 0.11, 0.14, 1.0), None) {
+        if let Ok(kb) = self
+            .rt
+            .CreateSolidColorBrush(&color(0.10, 0.11, 0.14, 1.0), None)
+        {
             let sw = (w * 0.052).max(1.4);
             self.rt.DrawLine(
                 D2D_POINT_2F { x: cx, y: cy },
-                D2D_POINT_2F { x: cx + hr_ang.cos() * rad * 0.50, y: cy + hr_ang.sin() * rad * 0.50 },
+                D2D_POINT_2F {
+                    x: cx + hr_ang.cos() * rad * 0.50,
+                    y: cy + hr_ang.sin() * rad * 0.50,
+                },
                 &kb,
                 sw,
                 None,
             );
             self.rt.DrawLine(
                 D2D_POINT_2F { x: cx, y: cy },
-                D2D_POINT_2F { x: cx + min_ang.cos() * rad * 0.74, y: cy + min_ang.sin() * rad * 0.74 },
+                D2D_POINT_2F {
+                    x: cx + min_ang.cos() * rad * 0.74,
+                    y: cy + min_ang.sin() * rad * 0.74,
+                },
                 &kb,
                 (sw * 0.80).max(1.2),
                 None,
             );
         }
-        if let Ok(ob) = self.rt.CreateSolidColorBrush(&color(0.98, 0.54, 0.14, 1.0), None) {
+        if let Ok(ob) = self
+            .rt
+            .CreateSolidColorBrush(&color(0.98, 0.54, 0.14, 1.0), None)
+        {
             self.rt.DrawLine(
                 D2D_POINT_2F { x: cx, y: cy },
-                D2D_POINT_2F { x: cx + sec_ang.cos() * rad * 0.80, y: cy + sec_ang.sin() * rad * 0.80 },
+                D2D_POINT_2F {
+                    x: cx + sec_ang.cos() * rad * 0.80,
+                    y: cy + sec_ang.sin() * rad * 0.80,
+                },
                 &ob,
                 (w * 0.026).max(0.9),
                 None,
             );
-            self.rt.FillEllipse(&windows::Win32::Graphics::Direct2D::D2D1_ELLIPSE {
-                point: D2D_POINT_2F { x: cx, y: cy },
-                radiusX: w * 0.045,
-                radiusY: w * 0.045,
-            }, &ob);
+            self.rt.FillEllipse(
+                &windows::Win32::Graphics::Direct2D::D2D1_ELLIPSE {
+                    point: D2D_POINT_2F { x: cx, y: cy },
+                    radiusX: w * 0.045,
+                    radiusY: w * 0.045,
+                },
+                &ob,
+            );
         }
     }
 
     unsafe fn draw_calculator_icon(&self, dst: D2D_RECT_F) {
-        let (sq, w) = self.draw_squircle_bg(dst, color(0.28, 0.29, 0.33, 1.0), color(0.16, 0.17, 0.20, 1.0), 0.22);
+        let (sq, w) = self.draw_squircle_bg(
+            dst,
+            color(0.28, 0.29, 0.33, 1.0),
+            color(0.16, 0.17, 0.20, 1.0),
+            0.22,
+        );
         let pad = w * 0.16;
-        let disp = D2D_RECT_F { left: sq.left + pad, top: sq.top + pad, right: sq.right - pad, bottom: sq.top + pad + w * 0.20 };
-        if let Ok(db) = self.rt.CreateSolidColorBrush(&color(0.10, 0.11, 0.13, 0.90), None) {
-            self.rt.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: disp, radiusX: w * 0.05, radiusY: w * 0.05 }, &db);
+        let disp = D2D_RECT_F {
+            left: sq.left + pad,
+            top: sq.top + pad,
+            right: sq.right - pad,
+            bottom: sq.top + pad + w * 0.20,
+        };
+        if let Ok(db) = self
+            .rt
+            .CreateSolidColorBrush(&color(0.10, 0.11, 0.13, 0.90), None)
+        {
+            self.rt.FillRoundedRectangle(
+                &D2D1_ROUNDED_RECT {
+                    rect: disp,
+                    radiusX: w * 0.05,
+                    radiusY: w * 0.05,
+                },
+                &db,
+            );
         }
         let cols = 3;
         let rows = 3;
@@ -1743,11 +2619,19 @@ impl DockRenderer {
                     color(0.56, 0.58, 0.62, 0.95)
                 };
                 if let Ok(bb) = self.rt.CreateSolidColorBrush(&bc, None) {
-                    self.rt.FillRoundedRectangle(&D2D1_ROUNDED_RECT {
-                        rect: D2D_RECT_F { left: bx, top: by, right: bx + btn, bottom: by + btn * 0.68 },
-                        radiusX: w * 0.04,
-                        radiusY: w * 0.04,
-                    }, &bb);
+                    self.rt.FillRoundedRectangle(
+                        &D2D1_ROUNDED_RECT {
+                            rect: D2D_RECT_F {
+                                left: bx,
+                                top: by,
+                                right: bx + btn,
+                                bottom: by + btn * 0.68,
+                            },
+                            radiusX: w * 0.04,
+                            radiusY: w * 0.04,
+                        },
+                        &bb,
+                    );
                 }
             }
         }
@@ -1769,19 +2653,37 @@ impl DockRenderer {
         };
         // Frosted silver-white Apple Big Sur Launchpad squircle.
         let stops = [
-            D2D1_GRADIENT_STOP { position: 0.0, color: color(0.98, 0.99, 1.0, 0.98) },
-            D2D1_GRADIENT_STOP { position: 1.0, color: color(0.86, 0.88, 0.92, 0.98) },
+            D2D1_GRADIENT_STOP {
+                position: 0.0,
+                color: color(0.98, 0.99, 1.0, 0.98),
+            },
+            D2D1_GRADIENT_STOP {
+                position: 1.0,
+                color: color(0.86, 0.88, 0.92, 0.98),
+            },
         ];
-        if let Ok(sc) = self.rt.CreateGradientStopCollection(&stops, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP) {
+        if let Ok(sc) =
+            self.rt
+                .CreateGradientStopCollection(&stops, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP)
+        {
             let lg = D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES {
-                startPoint: D2D_POINT_2F { x: sq.left, y: sq.top },
-                endPoint: D2D_POINT_2F { x: sq.left, y: sq.bottom },
+                startPoint: D2D_POINT_2F {
+                    x: sq.left,
+                    y: sq.top,
+                },
+                endPoint: D2D_POINT_2F {
+                    x: sq.left,
+                    y: sq.bottom,
+                },
             };
             if let Ok(gb) = self.rt.CreateLinearGradientBrush(&lg, None, &sc) {
                 self.rt.FillRoundedRectangle(&rr, &gb);
             }
         }
-        if let Ok(rim) = self.rt.CreateSolidColorBrush(&color(0.0, 0.0, 0.0, 0.12), None) {
+        if let Ok(rim) = self
+            .rt
+            .CreateSolidColorBrush(&color(0.0, 0.0, 0.0, 0.12), None)
+        {
             self.rt.DrawRoundedRectangle(&rr, &rim, 0.9, None);
         }
         let w = sq.right - sq.left;
@@ -1790,9 +2692,15 @@ impl DockRenderer {
         let step = w * 0.245;
         let cell = w * 0.18;
         let colors: [(f32, f32, f32); 9] = [
-            (0.98, 0.36, 0.34), (0.98, 0.62, 0.16), (0.28, 0.80, 0.44),
-            (0.20, 0.72, 0.96), (0.20, 0.50, 0.98), (0.64, 0.40, 0.94),
-            (0.96, 0.40, 0.68), (0.36, 0.82, 0.76), (0.58, 0.64, 0.72),
+            (0.98, 0.36, 0.34),
+            (0.98, 0.62, 0.16),
+            (0.28, 0.80, 0.44),
+            (0.20, 0.72, 0.96),
+            (0.20, 0.50, 0.98),
+            (0.64, 0.40, 0.94),
+            (0.96, 0.40, 0.68),
+            (0.36, 0.82, 0.76),
+            (0.58, 0.64, 0.72),
         ];
         for row in 0..3 {
             for col in 0..3 {
@@ -1833,35 +2741,74 @@ impl DockRenderer {
             radiusY: sz * 0.22,
         };
         let stops = [
-            D2D1_GRADIENT_STOP { position: 0.0, color: color(0.20, 0.22, 0.26, 1.0) },
-            D2D1_GRADIENT_STOP { position: 1.0, color: color(0.08, 0.09, 0.11, 1.0) },
+            D2D1_GRADIENT_STOP {
+                position: 0.0,
+                color: color(0.20, 0.22, 0.26, 1.0),
+            },
+            D2D1_GRADIENT_STOP {
+                position: 1.0,
+                color: color(0.08, 0.09, 0.11, 1.0),
+            },
         ];
-        if let Ok(sc) = self.rt.CreateGradientStopCollection(&stops, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP) {
+        if let Ok(sc) =
+            self.rt
+                .CreateGradientStopCollection(&stops, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP)
+        {
             let lg = D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES {
-                startPoint: D2D_POINT_2F { x: sq.left, y: sq.top },
-                endPoint: D2D_POINT_2F { x: sq.left, y: sq.bottom },
+                startPoint: D2D_POINT_2F {
+                    x: sq.left,
+                    y: sq.top,
+                },
+                endPoint: D2D_POINT_2F {
+                    x: sq.left,
+                    y: sq.bottom,
+                },
             };
             if let Ok(gb) = self.rt.CreateLinearGradientBrush(&lg, None, &sc) {
                 self.rt.FillRoundedRectangle(&rr, &gb);
             }
         }
-        if let Ok(rim) = self.rt.CreateSolidColorBrush(&color(1.0, 1.0, 1.0, 0.22), None) {
+        if let Ok(rim) = self
+            .rt
+            .CreateSolidColorBrush(&color(1.0, 1.0, 1.0, 0.22), None)
+        {
             self.rt.DrawRoundedRectangle(&rr, &rim, 1.1, None);
         }
         let w = sq.right - sq.left;
         let h = sq.bottom - sq.top;
-        if let Ok(fg) = self.rt.CreateSolidColorBrush(&color(0.95, 0.97, 1.0, 0.98), None) {
+        if let Ok(fg) = self
+            .rt
+            .CreateSolidColorBrush(&color(0.95, 0.97, 1.0, 0.98), None)
+        {
             let x0 = sq.left + w * 0.24;
             let x1 = sq.left + w * 0.42;
             let y0 = sq.top + h * 0.30;
             let ym = sq.top + h * 0.45;
             let y1 = sq.top + h * 0.60;
             let sw = (sz * 0.068).max(2.0);
-            self.rt.DrawLine(D2D_POINT_2F { x: x0, y: y0 }, D2D_POINT_2F { x: x1, y: ym }, &fg, sw, None);
-            self.rt.DrawLine(D2D_POINT_2F { x: x1, y: ym }, D2D_POINT_2F { x: x0, y: y1 }, &fg, sw, None);
             self.rt.DrawLine(
-                D2D_POINT_2F { x: sq.left + w * 0.48, y: y1 },
-                D2D_POINT_2F { x: sq.left + w * 0.72, y: y1 },
+                D2D_POINT_2F { x: x0, y: y0 },
+                D2D_POINT_2F { x: x1, y: ym },
+                &fg,
+                sw,
+                None,
+            );
+            self.rt.DrawLine(
+                D2D_POINT_2F { x: x1, y: ym },
+                D2D_POINT_2F { x: x0, y: y1 },
+                &fg,
+                sw,
+                None,
+            );
+            self.rt.DrawLine(
+                D2D_POINT_2F {
+                    x: sq.left + w * 0.48,
+                    y: y1,
+                },
+                D2D_POINT_2F {
+                    x: sq.left + w * 0.72,
+                    y: y1,
+                },
                 &fg,
                 sw,
                 None,
@@ -1884,19 +2831,37 @@ impl DockRenderer {
             radiusY: sz * 0.22,
         };
         let stops = [
-            D2D1_GRADIENT_STOP { position: 0.0, color: color(0.62, 0.65, 0.70, 1.0) },
-            D2D1_GRADIENT_STOP { position: 1.0, color: color(0.36, 0.39, 0.44, 1.0) },
+            D2D1_GRADIENT_STOP {
+                position: 0.0,
+                color: color(0.62, 0.65, 0.70, 1.0),
+            },
+            D2D1_GRADIENT_STOP {
+                position: 1.0,
+                color: color(0.36, 0.39, 0.44, 1.0),
+            },
         ];
-        if let Ok(sc) = self.rt.CreateGradientStopCollection(&stops, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP) {
+        if let Ok(sc) =
+            self.rt
+                .CreateGradientStopCollection(&stops, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP)
+        {
             let lg = D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES {
-                startPoint: D2D_POINT_2F { x: sq.left, y: sq.top },
-                endPoint: D2D_POINT_2F { x: sq.left, y: sq.bottom },
+                startPoint: D2D_POINT_2F {
+                    x: sq.left,
+                    y: sq.top,
+                },
+                endPoint: D2D_POINT_2F {
+                    x: sq.left,
+                    y: sq.bottom,
+                },
             };
             if let Ok(gb) = self.rt.CreateLinearGradientBrush(&lg, None, &sc) {
                 self.rt.FillRoundedRectangle(&rr, &gb);
             }
         }
-        if let Ok(rim) = self.rt.CreateSolidColorBrush(&color(1.0, 1.0, 1.0, 0.28), None) {
+        if let Ok(rim) = self
+            .rt
+            .CreateSolidColorBrush(&color(1.0, 1.0, 1.0, 0.28), None)
+        {
             self.rt.DrawRoundedRectangle(&rr, &rim, 1.0, None);
         }
 
@@ -1905,7 +2870,10 @@ impl DockRenderer {
         let outer_r = (sq.right - sq.left) * 0.29;
         let inner_r = (sq.right - sq.left) * 0.125;
 
-        if let Ok(gear_brush) = self.rt.CreateSolidColorBrush(&color(0.95, 0.96, 0.98, 0.98), None) {
+        if let Ok(gear_brush) = self
+            .rt
+            .CreateSolidColorBrush(&color(0.95, 0.96, 0.98, 0.98), None)
+        {
             // 8 gear teeth radiating cleanly around the ring.
             for i in 0..8 {
                 let ang = (i as f32) * std::f32::consts::FRAC_PI_4;
@@ -1925,7 +2893,10 @@ impl DockRenderer {
             };
             self.rt.FillEllipse(&ring, &gear_brush);
         }
-        if let Ok(hole_brush) = self.rt.CreateSolidColorBrush(&color(0.42, 0.45, 0.50, 1.0), None) {
+        if let Ok(hole_brush) = self
+            .rt
+            .CreateSolidColorBrush(&color(0.42, 0.45, 0.50, 1.0), None)
+        {
             let hole = windows::Win32::Graphics::Direct2D::D2D1_ELLIPSE {
                 point: D2D_POINT_2F { x: cx, y: cy },
                 radiusX: inner_r,
@@ -1959,7 +2930,10 @@ impl DockRenderer {
             .map(|c| c.to_ascii_uppercase().to_string())
             .unwrap_or_else(|| "A".to_string());
         let wide: Vec<u16> = initial.encode_utf16().collect();
-        if let Ok(txt_brush) = self.rt.CreateSolidColorBrush(&color(1.0, 1.0, 1.0, 0.98), None) {
+        if let Ok(txt_brush) = self
+            .rt
+            .CreateSolidColorBrush(&color(1.0, 1.0, 1.0, 0.98), None)
+        {
             self.rt.DrawText(
                 &wide,
                 &self.badge_format,

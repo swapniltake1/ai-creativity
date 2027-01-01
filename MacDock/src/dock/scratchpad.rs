@@ -7,8 +7,8 @@ use windows::Win32::Graphics::Dwm::{
     DWMWCP_ROUND,
 };
 use windows::Win32::Graphics::Gdi::{
-    CreateFontW, CreateSolidBrush, DeleteObject, FillRect, HBRUSH, HFONT, SetBkColor, SetTextColor,
-    HDC,
+    CreateFontW, CreateSolidBrush, DeleteObject, FillRect, SetBkColor, SetTextColor, HBRUSH, HDC,
+    HFONT,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -122,22 +122,7 @@ impl QuickScratchpad {
                 0,
                 w!("Segoe UI Variable Text"),
             );
-            let small_font = CreateFontW(
-                -12,
-                0,
-                0,
-                0,
-                500,
-                0,
-                0,
-                0,
-                1,
-                0,
-                0,
-                5,
-                0,
-                w!("Segoe UI"),
-            );
+            let small_font = CreateFontW(-12, 0, 0, 0, 500, 0, 0, 0, 1, 0, 0, 5, 0, w!("Segoe UI"));
 
             let edit_hwnd = CreateWindowExW(
                 Default::default(),
@@ -213,9 +198,24 @@ impl QuickScratchpad {
             .unwrap_or_default();
 
             let _ = SendMessageW(edit_hwnd, WM_SETFONT, WPARAM(font.0 as usize), LPARAM(1));
-            let _ = SendMessageW(status_hwnd, WM_SETFONT, WPARAM(small_font.0 as usize), LPARAM(1));
-            let _ = SendMessageW(pin_hwnd, WM_SETFONT, WPARAM(small_font.0 as usize), LPARAM(1));
-            let _ = SendMessageW(clear_hwnd, WM_SETFONT, WPARAM(small_font.0 as usize), LPARAM(1));
+            let _ = SendMessageW(
+                status_hwnd,
+                WM_SETFONT,
+                WPARAM(small_font.0 as usize),
+                LPARAM(1),
+            );
+            let _ = SendMessageW(
+                pin_hwnd,
+                WM_SETFONT,
+                WPARAM(small_font.0 as usize),
+                LPARAM(1),
+            );
+            let _ = SendMessageW(
+                clear_hwnd,
+                WM_SETFONT,
+                WPARAM(small_font.0 as usize),
+                LPARAM(1),
+            );
 
             let bg_brush = CreateSolidBrush(COLORREF(0x0022_1E1C));
             let edit_brush = CreateSolidBrush(COLORREF(0x002C_2724));
@@ -236,7 +236,11 @@ impl QuickScratchpad {
 
             // Populate initial note text cleanly.
             let initial = load_notes();
-            let wide: Vec<u16> = initial.replace('\n', "\r\n").encode_utf16().chain(Some(0)).collect();
+            let wide: Vec<u16> = initial
+                .replace('\n', "\r\n")
+                .encode_utf16()
+                .chain(Some(0))
+                .collect();
             let _ = SetWindowTextW(edit_hwnd, PCWSTR(wide.as_ptr()));
             update_status_text(hwnd, &initial);
             layout_children(hwnd);
@@ -282,9 +286,7 @@ impl QuickScratchpad {
             layout_children(self.hwnd);
             let _ = ShowWindow(self.hwnd, SW_SHOW);
             let _ = SetForegroundWindow(self.hwnd);
-            let _ = windows::Win32::UI::Input::KeyboardAndMouse::SetFocus(
-                (*ptr).edit_hwnd,
-            );
+            let _ = windows::Win32::UI::Input::KeyboardAndMouse::SetFocus((*ptr).edit_hwnd);
         }
     }
 }
@@ -375,9 +377,17 @@ unsafe extern "system" fn scratch_wndproc(
                 update_status_text(hwnd, &text);
             } else if id == ID_BTN_PIN {
                 st.pinned_top = !st.pinned_top;
-                let flag = if st.pinned_top { HWND_TOPMOST } else { HWND_NOTOPMOST };
+                let flag = if st.pinned_top {
+                    HWND_TOPMOST
+                } else {
+                    HWND_NOTOPMOST
+                };
                 let _ = SetWindowPos(hwnd, flag, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
-                let txt = if st.pinned_top { w!("On Top: ON") } else { w!("On Top: OFF") };
+                let txt = if st.pinned_top {
+                    w!("On Top: ON")
+                } else {
+                    w!("On Top: OFF")
+                };
                 let _ = SetWindowTextW(st.pin_hwnd, txt);
             } else if id == ID_BTN_CLEAR {
                 let _ = SetWindowTextW(st.edit_hwnd, w!(""));

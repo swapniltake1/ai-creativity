@@ -7,21 +7,20 @@ use windows::Win32::Graphics::Gdi::{
     CreateCompatibleDC, DeleteDC, DeleteObject, GetDIBits, GetObjectW, SelectObject, BITMAP,
     BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS,
 };
-use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER};
 use windows::Win32::Graphics::Imaging::{
     CLSID_WICImagingFactory, GUID_WICPixelFormat32bppPBGRA, IWICImagingFactory,
     WICBitmapDitherTypeNone, WICBitmapPaletteTypeCustom, WICDecodeMetadataCacheOnLoad,
 };
+use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER};
 use windows::Win32::UI::Controls::IImageList;
 use windows::Win32::UI::Shell::{
-    ExtractIconExW, SHGetFileInfoW, SHGetImageList, SHGetStockIconInfo, SHFILEINFOW,
-    SHGFI_ICON, SHGFI_LARGEICON, SHGFI_SYSICONINDEX, SHGSI_ICON, SHGSI_LARGEICON,
-    SHIL_EXTRALARGE, SHIL_JUMBO, SHSTOCKICONID, SHSTOCKICONINFO, SIID_RECYCLER,
-    SIID_RECYCLERFULL,
+    ExtractIconExW, SHGetFileInfoW, SHGetImageList, SHGetStockIconInfo, SHFILEINFOW, SHGFI_ICON,
+    SHGFI_LARGEICON, SHGFI_SYSICONINDEX, SHGSI_ICON, SHGSI_LARGEICON, SHIL_EXTRALARGE, SHIL_JUMBO,
+    SHSTOCKICONID, SHSTOCKICONINFO, SIID_RECYCLER, SIID_RECYCLERFULL,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    DestroyIcon, GetClassLongPtrW, GetIconInfo, SendMessageTimeoutW, GCLP_HICON, HICON,
-    ICON_BIG, ICONINFO, SMTO_ABORTIFHUNG, WM_GETICON,
+    DestroyIcon, GetClassLongPtrW, GetIconInfo, SendMessageTimeoutW, GCLP_HICON, HICON, ICONINFO,
+    ICON_BIG, SMTO_ABORTIFHUNG, WM_GETICON,
 };
 
 use super::shortcut_resolver::expand_env_vars;
@@ -163,7 +162,10 @@ fn extract_best_icon(
         let p = Path::new(&expanded);
         if p.exists() {
             if let Some(ext) = p.extension().and_then(|e| e.to_str()) {
-                if ext.eq_ignore_ascii_case("png") || ext.eq_ignore_ascii_case("jpg") || ext.eq_ignore_ascii_case("bmp") {
+                if ext.eq_ignore_ascii_case("png")
+                    || ext.eq_ignore_ascii_case("jpg")
+                    || ext.eq_ignore_ascii_case("bmp")
+                {
                     if let Some(img) = load_image_with_wic(&expanded) {
                         return Some(img);
                     }
@@ -321,7 +323,9 @@ fn load_image_with_wic(path: &str) -> Option<RgbaIcon> {
         }
         let stride = w * 4;
         let mut buf = vec![0u8; (stride * h) as usize];
-        converter.CopyPixels(std::ptr::null(), stride, &mut buf).ok()?;
+        converter
+            .CopyPixels(std::ptr::null(), stride, &mut buf)
+            .ok()?;
         Some(RgbaIcon {
             width: w,
             height: h,

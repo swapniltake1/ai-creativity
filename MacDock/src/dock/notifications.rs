@@ -15,15 +15,13 @@ use windows::Win32::Graphics::DirectWrite::{
     DWriteCreateFactory, IDWriteFactory, IDWriteTextFormat, DWRITE_FACTORY_TYPE_SHARED,
     DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT_BOLD,
     DWRITE_FONT_WEIGHT_MEDIUM, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_WEIGHT_SEMI_BOLD,
-    DWRITE_MEASURING_MODE_NATURAL, DWRITE_PARAGRAPH_ALIGNMENT_CENTER,
-    DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_TEXT_ALIGNMENT_TRAILING,
-    DWRITE_WORD_WRAPPING_NO_WRAP,
+    DWRITE_MEASURING_MODE_NATURAL, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_CENTER,
+    DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_TEXT_ALIGNMENT_TRAILING, DWRITE_WORD_WRAPPING_NO_WRAP,
 };
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 use windows::Win32::Graphics::Gdi::{
     CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, SelectObject, AC_SRC_ALPHA,
-    AC_SRC_OVER, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, BLENDFUNCTION, DIB_RGB_COLORS, HBITMAP,
-    HDC,
+    AC_SRC_OVER, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, BLENDFUNCTION, DIB_RGB_COLORS, HBITMAP, HDC,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -166,7 +164,8 @@ impl NotificationManager {
             )
             .ok()?;
 
-            let d2d: ID2D1Factory = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None).ok()?;
+            let d2d: ID2D1Factory =
+                D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None).ok()?;
             let dw: IDWriteFactory = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED).ok()?;
             let props = D2D1_RENDER_TARGET_PROPERTIES {
                 r#type: D2D1_RENDER_TARGET_TYPE_SOFTWARE,
@@ -182,10 +181,30 @@ impl NotificationManager {
             let rt = d2d.CreateDCRenderTarget(&props).ok()?;
             let mem_dc = CreateCompatibleDC(None);
 
-            let fmt_title = make_fmt(&dw, 13.0, DWRITE_FONT_WEIGHT_BOLD, DWRITE_TEXT_ALIGNMENT_LEADING)?;
-            let fmt_body = make_fmt(&dw, 12.0, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_LEADING)?;
-            let fmt_meta = make_fmt(&dw, 10.5, DWRITE_FONT_WEIGHT_MEDIUM, DWRITE_TEXT_ALIGNMENT_TRAILING)?;
-            let fmt_center = make_fmt(&dw, 12.0, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_CENTER)?;
+            let fmt_title = make_fmt(
+                &dw,
+                13.0,
+                DWRITE_FONT_WEIGHT_BOLD,
+                DWRITE_TEXT_ALIGNMENT_LEADING,
+            )?;
+            let fmt_body = make_fmt(
+                &dw,
+                12.0,
+                DWRITE_FONT_WEIGHT_NORMAL,
+                DWRITE_TEXT_ALIGNMENT_LEADING,
+            )?;
+            let fmt_meta = make_fmt(
+                &dw,
+                10.5,
+                DWRITE_FONT_WEIGHT_MEDIUM,
+                DWRITE_TEXT_ALIGNMENT_TRAILING,
+            )?;
+            let fmt_center = make_fmt(
+                &dw,
+                12.0,
+                DWRITE_FONT_WEIGHT_SEMI_BOLD,
+                DWRITE_TEXT_ALIGNMENT_CENTER,
+            )?;
 
             let st = Box::new(NotifState {
                 mode: ViewMode::Banner,
@@ -220,7 +239,11 @@ impl NotificationManager {
     pub fn unread_count(&self) -> usize {
         unsafe {
             let ptr = GetWindowLongPtrW(self.hwnd, GWLP_USERDATA) as *const NotifState;
-            if ptr.is_null() { 0 } else { (*ptr).unread }
+            if ptr.is_null() {
+                0
+            } else {
+                (*ptr).unread
+            }
         }
     }
 
@@ -280,7 +303,8 @@ impl NotificationManager {
             } else {
                 (12.0 * st.scale) as i32
             };
-            st.win_x = monitor.bounds.right - phys_w + (SHADOW_PAD * st.scale) as i32 - (10.0 * st.scale) as i32;
+            st.win_x = monitor.bounds.right - phys_w + (SHADOW_PAD * st.scale) as i32
+                - (10.0 * st.scale) as i32;
             st.win_y = monitor.bounds.top + top_offset - (SHADOW_PAD * st.scale) as i32;
 
             paint_notif(self.hwnd, st);
@@ -319,7 +343,8 @@ impl NotificationManager {
             } else {
                 (12.0 * st.scale) as i32
             };
-            st.win_x = monitor.bounds.right - phys_w + (SHADOW_PAD * st.scale) as i32 - (10.0 * st.scale) as i32;
+            st.win_x = monitor.bounds.right - phys_w + (SHADOW_PAD * st.scale) as i32
+                - (10.0 * st.scale) as i32;
             st.win_y = monitor.bounds.top + top_offset - (SHADOW_PAD * st.scale) as i32;
 
             paint_notif(self.hwnd, st);
@@ -373,7 +398,10 @@ pub fn latest_download_marker() -> Option<(String, u64)> {
         }
         let Ok(meta) = entry.metadata() else { continue };
         let Ok(mod_t) = meta.modified() else { continue };
-        let secs = mod_t.duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
+        let secs = mod_t
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs();
         let path_str = entry.path().to_string_lossy().to_string();
         if best.as_ref().map(|b| secs > b.1).unwrap_or(true) {
             best = Some((path_str, secs));
@@ -382,40 +410,97 @@ pub fn latest_download_marker() -> Option<(String, u64)> {
     best
 }
 
-pub fn diff_notifications(prev: &SystemSnapshot, cur: &SystemSnapshot) -> Vec<(String, String, NoticeKind, Option<String>)> {
+pub fn diff_notifications(
+    prev: &SystemSnapshot,
+    cur: &SystemSnapshot,
+) -> Vec<(String, String, NoticeKind, Option<String>)> {
     let mut out = Vec::new();
     // Wi-Fi transitions
-    if prev.wifi_connected != cur.wifi_connected || (cur.wifi_connected && prev.wifi_ssid != cur.wifi_ssid) {
+    if prev.wifi_connected != cur.wifi_connected
+        || (cur.wifi_connected && prev.wifi_ssid != cur.wifi_ssid)
+    {
         if cur.wifi_connected {
-            let ssid = if cur.wifi_ssid.is_empty() { "Wi-Fi" } else { &cur.wifi_ssid };
-            out.push(("Wi-Fi Connected".to_string(), format!("Connected to {}", ssid), NoticeKind::Wifi, Some("ms-settings:network-wifi".to_string())));
+            let ssid = if cur.wifi_ssid.is_empty() {
+                "Wi-Fi"
+            } else {
+                &cur.wifi_ssid
+            };
+            out.push((
+                "Wi-Fi Connected".to_string(),
+                format!("Connected to {}", ssid),
+                NoticeKind::Wifi,
+                Some("ms-settings:network-wifi".to_string()),
+            ));
         } else {
-            out.push(("Wi-Fi Disconnected".to_string(), "No wireless network connected".to_string(), NoticeKind::Wifi, Some("ms-settings:network-wifi".to_string())));
+            out.push((
+                "Wi-Fi Disconnected".to_string(),
+                "No wireless network connected".to_string(),
+                NoticeKind::Wifi,
+                Some("ms-settings:network-wifi".to_string()),
+            ));
         }
     }
     // Battery transitions
     if let (Some(pb), Some(cb)) = (prev.battery_pct, cur.battery_pct) {
         if prev.battery_charging != cur.battery_charging {
             if cur.battery_charging {
-                out.push(("Charging Started".to_string(), format!("Battery at {}% • Plugged in", cb), NoticeKind::Battery, Some("ms-settings:powersleep".to_string())));
+                out.push((
+                    "Charging Started".to_string(),
+                    format!("Battery at {}% • Plugged in", cb),
+                    NoticeKind::Battery,
+                    Some("ms-settings:powersleep".to_string()),
+                ));
             } else {
-                out.push(("On Battery Power".to_string(), format!("{}% remaining", cb), NoticeKind::Battery, Some("ms-settings:powersleep".to_string())));
+                out.push((
+                    "On Battery Power".to_string(),
+                    format!("{}% remaining", cb),
+                    NoticeKind::Battery,
+                    Some("ms-settings:powersleep".to_string()),
+                ));
             }
         } else if !cur.battery_charging && pb > 20 && cb <= 20 {
-            out.push(("Low Battery".to_string(), format!("{}% left — connect your charger", cb), NoticeKind::Battery, Some("ms-settings:powersleep".to_string())));
+            out.push((
+                "Low Battery".to_string(),
+                format!("{}% left — connect your charger", cb),
+                NoticeKind::Battery,
+                Some("ms-settings:powersleep".to_string()),
+            ));
         } else if cur.battery_charging && pb < 100 && cb == 100 {
-            out.push(("Battery Fully Charged".to_string(), "100% charged • Ready to unplug".to_string(), NoticeKind::Battery, None));
+            out.push((
+                "Battery Fully Charged".to_string(),
+                "100% charged • Ready to unplug".to_string(),
+                NoticeKind::Battery,
+                None,
+            ));
         }
     }
     // Mute toggle
     if prev.volume_muted != cur.volume_muted {
-        let body = if cur.volume_muted { "System audio is muted" } else { "System audio unmuted" };
-        out.push(("Sound".to_string(), body.to_string(), NoticeKind::Audio, Some("ms-settings:sound".to_string())));
+        let body = if cur.volume_muted {
+            "System audio is muted"
+        } else {
+            "System audio unmuted"
+        };
+        out.push((
+            "Sound".to_string(),
+            body.to_string(),
+            NoticeKind::Audio,
+            Some("ms-settings:sound".to_string()),
+        ));
     }
     // Monitor connect/disconnect
     if prev.monitor_count != cur.monitor_count && prev.monitor_count > 0 {
-        let title = if cur.monitor_count > prev.monitor_count { "Display Connected" } else { "Display Disconnected" };
-        out.push((title.to_string(), format!("{} active monitor(s) detected", cur.monitor_count), NoticeKind::Display, Some("ms-settings:display".to_string())));
+        let title = if cur.monitor_count > prev.monitor_count {
+            "Display Connected"
+        } else {
+            "Display Disconnected"
+        };
+        out.push((
+            title.to_string(),
+            format!("{} active monitor(s) detected", cur.monitor_count),
+            NoticeKind::Display,
+            Some("ms-settings:display".to_string()),
+        ));
     }
     // New download completed!
     if let Some((ref cur_p, cur_t)) = cur.latest_download {
@@ -428,9 +513,17 @@ pub fn diff_notifications(prev: &SystemSnapshot, cur: &SystemSnapshot) -> Vec<(S
                 .file_name()
                 .and_then(|n| n.to_str())
                 .unwrap_or("New file");
-            let now_secs = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
+            let now_secs = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_secs();
             if now_secs.saturating_sub(cur_t) < 60 {
-                out.push(("Download Complete".to_string(), fname.to_string(), NoticeKind::Download, Some(cur_p.clone())));
+                out.push((
+                    "Download Complete".to_string(),
+                    fname.to_string(),
+                    NoticeKind::Download,
+                    Some(cur_p.clone()),
+                ));
             }
         }
     }
@@ -476,7 +569,12 @@ unsafe fn paint_notif(hwnd: HWND, st: &mut NotifState) {
     if !ensure_dib(st, phys_w, phys_h) {
         return;
     }
-    let rc = RECT { left: 0, top: 0, right: phys_w, bottom: phys_h };
+    let rc = RECT {
+        left: 0,
+        top: 0,
+        right: phys_w,
+        bottom: phys_h,
+    };
     let dpi = st.scale * 96.0;
     st.rt.SetDpi(dpi, dpi);
     if st.rt.BindDC(st.mem_dc, &rc).is_err() {
@@ -489,11 +587,31 @@ unsafe fn paint_notif(hwnd: HWND, st: &mut NotifState) {
     let cw = st.w_dip - SHADOW_PAD * 2.0;
     let ch = st.h_dip - SHADOW_PAD * 2.0;
 
-    let bg = if st.is_dark { color(0.14, 0.15, 0.19, 0.94) } else { color(0.97, 0.98, 1.0, 0.96) };
-    let card_sub = if st.is_dark { color(1.0, 1.0, 1.0, 0.08) } else { color(0.0, 0.0, 0.0, 0.05) };
-    let border = if st.is_dark { color(1.0, 1.0, 1.0, 0.18) } else { color(0.0, 0.0, 0.0, 0.12) };
-    let fg = if st.is_dark { color(0.96, 0.97, 0.99, 1.0) } else { color(0.09, 0.10, 0.13, 1.0) };
-    let muted = if st.is_dark { color(0.72, 0.75, 0.80, 0.92) } else { color(0.40, 0.43, 0.49, 0.92) };
+    let bg = if st.is_dark {
+        color(0.14, 0.15, 0.19, 0.94)
+    } else {
+        color(0.97, 0.98, 1.0, 0.96)
+    };
+    let card_sub = if st.is_dark {
+        color(1.0, 1.0, 1.0, 0.08)
+    } else {
+        color(0.0, 0.0, 0.0, 0.05)
+    };
+    let border = if st.is_dark {
+        color(1.0, 1.0, 1.0, 0.18)
+    } else {
+        color(0.0, 0.0, 0.0, 0.12)
+    };
+    let fg = if st.is_dark {
+        color(0.96, 0.97, 0.99, 1.0)
+    } else {
+        color(0.09, 0.10, 0.13, 1.0)
+    };
+    let muted = if st.is_dark {
+        color(0.72, 0.75, 0.80, 0.92)
+    } else {
+        color(0.40, 0.43, 0.49, 0.92)
+    };
 
     st.rt.BeginDraw();
     st.rt.Clear(Some(&color(0.0, 0.0, 0.0, 0.0)));
@@ -501,10 +619,18 @@ unsafe fn paint_notif(hwnd: HWND, st: &mut NotifState) {
     // Soft outer shadow
     for i in 1..=3 {
         let o = i as f32 * 2.6;
-        if let Ok(sb) = st.rt.CreateSolidColorBrush(&color(0.0, 0.0, 0.0, 0.10), None) {
+        if let Ok(sb) = st
+            .rt
+            .CreateSolidColorBrush(&color(0.0, 0.0, 0.0, 0.10), None)
+        {
             st.rt.FillRoundedRectangle(
                 &D2D1_ROUNDED_RECT {
-                    rect: D2D_RECT_F { left: x0 - o * 0.4, top: y0 + o * 0.5, right: x0 + cw + o * 0.4, bottom: y0 + ch + o },
+                    rect: D2D_RECT_F {
+                        left: x0 - o * 0.4,
+                        top: y0 + o * 0.5,
+                        right: x0 + cw + o * 0.4,
+                        bottom: y0 + ch + o,
+                    },
                     radiusX: 16.0 + o * 0.3,
                     radiusY: 16.0 + o * 0.3,
                 },
@@ -514,7 +640,12 @@ unsafe fn paint_notif(hwnd: HWND, st: &mut NotifState) {
     }
 
     let rr = D2D1_ROUNDED_RECT {
-        rect: D2D_RECT_F { left: x0, top: y0, right: x0 + cw, bottom: y0 + ch },
+        rect: D2D_RECT_F {
+            left: x0,
+            top: y0,
+            right: x0 + cw,
+            bottom: y0 + ch,
+        },
         radiusX: 14.0,
         radiusY: 14.0,
     };
@@ -528,71 +659,205 @@ unsafe fn paint_notif(hwnd: HWND, st: &mut NotifState) {
     match st.mode {
         ViewMode::Banner => {
             if let Some(ref item) = st.active_banner {
-                draw_notice_row(&st.rt, &st.fmt_title, &st.fmt_body, &st.fmt_meta, &st.fmt_center, item, x0 + 10.0, y0 + 8.0, cw - 42.0, fg, muted);
-                let close_r = D2D_RECT_F { left: x0 + cw - 30.0, top: y0 + 8.0, right: x0 + cw - 8.0, bottom: y0 + 30.0 };
+                draw_notice_row(
+                    &st.rt,
+                    &st.fmt_title,
+                    &st.fmt_body,
+                    &st.fmt_meta,
+                    &st.fmt_center,
+                    item,
+                    x0 + 10.0,
+                    y0 + 8.0,
+                    cw - 42.0,
+                    fg,
+                    muted,
+                );
+                let close_r = D2D_RECT_F {
+                    left: x0 + cw - 30.0,
+                    top: y0 + 8.0,
+                    right: x0 + cw - 8.0,
+                    bottom: y0 + 30.0,
+                };
                 draw_txt(&st.rt, "×", close_r, &st.fmt_center, muted);
-                st.hits.push(HitBox { r: close_r, action: HitAction::Dismiss });
+                st.hits.push(HitBox {
+                    r: close_r,
+                    action: HitAction::Dismiss,
+                });
                 if let Some(ref tgt) = item.action_target {
                     st.hits.push(HitBox {
-                        r: D2D_RECT_F { left: x0, top: y0, right: x0 + cw - 32.0, bottom: y0 + ch },
+                        r: D2D_RECT_F {
+                            left: x0,
+                            top: y0,
+                            right: x0 + cw - 32.0,
+                            bottom: y0 + ch,
+                        },
                         action: HitAction::OpenTarget(tgt.clone()),
                     });
                 } else {
                     st.hits.push(HitBox {
-                        r: D2D_RECT_F { left: x0, top: y0, right: x0 + cw - 32.0, bottom: y0 + ch },
+                        r: D2D_RECT_F {
+                            left: x0,
+                            top: y0,
+                            right: x0 + cw - 32.0,
+                            bottom: y0 + ch,
+                        },
                         action: HitAction::Dismiss,
                     });
                 }
             }
         }
         ViewMode::Center => {
-            draw_txt(&st.rt, "Notifications", D2D_RECT_F { left: x0 + 14.0, top: y0 + 8.0, right: x0 + cw - 90.0, bottom: y0 + 36.0 }, &st.fmt_title, fg);
+            draw_txt(
+                &st.rt,
+                "Notifications",
+                D2D_RECT_F {
+                    left: x0 + 14.0,
+                    top: y0 + 8.0,
+                    right: x0 + cw - 90.0,
+                    bottom: y0 + 36.0,
+                },
+                &st.fmt_title,
+                fg,
+            );
             if !st.history.is_empty() {
-                let clr = D2D_RECT_F { left: x0 + cw - 76.0, top: y0 + 10.0, right: x0 + cw - 12.0, bottom: y0 + 34.0 };
+                let clr = D2D_RECT_F {
+                    left: x0 + cw - 76.0,
+                    top: y0 + 10.0,
+                    right: x0 + cw - 12.0,
+                    bottom: y0 + 34.0,
+                };
                 if let Ok(b) = st.rt.CreateSolidColorBrush(&card_sub, None) {
-                    st.rt.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: clr, radiusX: 8.0, radiusY: 8.0 }, &b);
+                    st.rt.FillRoundedRectangle(
+                        &D2D1_ROUNDED_RECT {
+                            rect: clr,
+                            radiusX: 8.0,
+                            radiusY: 8.0,
+                        },
+                        &b,
+                    );
                 }
                 draw_txt(&st.rt, "Clear", clr, &st.fmt_center, fg);
-                st.hits.push(HitBox { r: clr, action: HitAction::ClearAll });
+                st.hits.push(HitBox {
+                    r: clr,
+                    action: HitAction::ClearAll,
+                });
             }
 
             let mut ry = y0 + 44.0;
             if st.history.is_empty() {
-                draw_txt(&st.rt, "No recent notifications", D2D_RECT_F { left: x0 + 14.0, top: ry, right: x0 + cw - 14.0, bottom: ry + 48.0 }, &st.fmt_body, muted);
+                draw_txt(
+                    &st.rt,
+                    "No recent notifications",
+                    D2D_RECT_F {
+                        left: x0 + 14.0,
+                        top: ry,
+                        right: x0 + cw - 14.0,
+                        bottom: ry + 48.0,
+                    },
+                    &st.fmt_body,
+                    muted,
+                );
             } else {
                 for item in st.history.iter().take(7) {
-                    let row_r = D2D_RECT_F { left: x0 + 8.0, top: ry, right: x0 + cw - 8.0, bottom: ry + 54.0 };
+                    let row_r = D2D_RECT_F {
+                        left: x0 + 8.0,
+                        top: ry,
+                        right: x0 + cw - 8.0,
+                        bottom: ry + 54.0,
+                    };
                     if let Ok(b) = st.rt.CreateSolidColorBrush(&card_sub, None) {
-                        st.rt.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: row_r, radiusX: 10.0, radiusY: 10.0 }, &b);
+                        st.rt.FillRoundedRectangle(
+                            &D2D1_ROUNDED_RECT {
+                                rect: row_r,
+                                radiusX: 10.0,
+                                radiusY: 10.0,
+                            },
+                            &b,
+                        );
                     }
-                    draw_notice_row(&st.rt, &st.fmt_title, &st.fmt_body, &st.fmt_meta, &st.fmt_center, item, row_r.left + 8.0, ry + 4.0, cw - 32.0, fg, muted);
+                    draw_notice_row(
+                        &st.rt,
+                        &st.fmt_title,
+                        &st.fmt_body,
+                        &st.fmt_meta,
+                        &st.fmt_center,
+                        item,
+                        row_r.left + 8.0,
+                        ry + 4.0,
+                        cw - 32.0,
+                        fg,
+                        muted,
+                    );
                     if let Some(ref tgt) = item.action_target {
-                        st.hits.push(HitBox { r: row_r, action: HitAction::OpenTarget(tgt.clone()) });
+                        st.hits.push(HitBox {
+                            r: row_r,
+                            action: HitAction::OpenTarget(tgt.clone()),
+                        });
                     }
                     ry += 60.0;
                 }
             }
 
-            let btn = D2D_RECT_F { left: x0 + 10.0, top: y0 + ch - 38.0, right: x0 + cw - 10.0, bottom: y0 + ch - 10.0 };
-            if let Ok(b) = st.rt.CreateSolidColorBrush(&color(0.16, 0.52, 0.98, 0.92), None) {
-                st.rt.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: btn, radiusX: 8.0, radiusY: 8.0 }, &b);
+            let btn = D2D_RECT_F {
+                left: x0 + 10.0,
+                top: y0 + ch - 38.0,
+                right: x0 + cw - 10.0,
+                bottom: y0 + ch - 10.0,
+            };
+            if let Ok(b) = st
+                .rt
+                .CreateSolidColorBrush(&color(0.16, 0.52, 0.98, 0.92), None)
+            {
+                st.rt.FillRoundedRectangle(
+                    &D2D1_ROUNDED_RECT {
+                        rect: btn,
+                        radiusX: 8.0,
+                        radiusY: 8.0,
+                    },
+                    &b,
+                );
             }
-            draw_txt(&st.rt, "Open Windows Notifications (Win+N)", btn, &st.fmt_center, color(1.0, 1.0, 1.0, 1.0));
-            st.hits.push(HitBox { r: btn, action: HitAction::OpenWindowsNotifications });
+            draw_txt(
+                &st.rt,
+                "Open Windows Notifications (Win+N)",
+                btn,
+                &st.fmt_center,
+                color(1.0, 1.0, 1.0, 1.0),
+            );
+            st.hits.push(HitBox {
+                r: btn,
+                action: HitAction::OpenWindowsNotifications,
+            });
         }
     }
 
     let _ = st.rt.EndDraw(None, None);
-    let dst_pt = POINT { x: st.win_x, y: st.win_y };
+    let dst_pt = POINT {
+        x: st.win_x,
+        y: st.win_y,
+    };
     let src_pt = POINT { x: 0, y: 0 };
-    let sz = SIZE { cx: phys_w, cy: phys_h };
+    let sz = SIZE {
+        cx: phys_w,
+        cy: phys_h,
+    };
     let blend = BLENDFUNCTION {
         BlendOp: AC_SRC_OVER as u8,
         BlendFlags: 0,
         SourceConstantAlpha: 255,
         AlphaFormat: AC_SRC_ALPHA as u8,
     };
-    let _ = UpdateLayeredWindow(hwnd, None, Some(&dst_pt), Some(&sz), st.mem_dc, Some(&src_pt), COLORREF(0), Some(&blend), ULW_ALPHA);
+    let _ = UpdateLayeredWindow(
+        hwnd,
+        None,
+        Some(&dst_pt),
+        Some(&sz),
+        st.mem_dc,
+        Some(&src_pt),
+        COLORREF(0),
+        Some(&blend),
+        ULW_ALPHA,
+    );
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -612,12 +877,63 @@ unsafe fn draw_notice_row(
     let cx = x + 18.0;
     let cy = y + 25.0;
     if let Ok(b) = rt.CreateSolidColorBrush(&item.kind.accent(), None) {
-        rt.FillEllipse(&D2D1_ELLIPSE { point: D2D_POINT_2F { x: cx, y: cy }, radiusX: 16.0, radiusY: 16.0 }, &b);
+        rt.FillEllipse(
+            &D2D1_ELLIPSE {
+                point: D2D_POINT_2F { x: cx, y: cy },
+                radiusX: 16.0,
+                radiusY: 16.0,
+            },
+            &b,
+        );
     }
-    draw_txt(rt, item.kind.symbol(), D2D_RECT_F { left: cx - 16.0, top: cy - 16.0, right: cx + 16.0, bottom: cy + 16.0 }, fmt_center, color(1.0, 1.0, 1.0, 1.0));
-    draw_txt(rt, &item.title, D2D_RECT_F { left: x + 44.0, top: y + 4.0, right: x + w - 58.0, bottom: y + 24.0 }, fmt_title, fg);
-    draw_txt(rt, &item.time_label, D2D_RECT_F { left: x + w - 62.0, top: y + 4.0, right: x + w - 2.0, bottom: y + 24.0 }, fmt_meta, muted);
-    draw_txt(rt, &item.body, D2D_RECT_F { left: x + 44.0, top: y + 24.0, right: x + w - 2.0, bottom: y + 46.0 }, fmt_body, muted);
+    draw_txt(
+        rt,
+        item.kind.symbol(),
+        D2D_RECT_F {
+            left: cx - 16.0,
+            top: cy - 16.0,
+            right: cx + 16.0,
+            bottom: cy + 16.0,
+        },
+        fmt_center,
+        color(1.0, 1.0, 1.0, 1.0),
+    );
+    draw_txt(
+        rt,
+        &item.title,
+        D2D_RECT_F {
+            left: x + 44.0,
+            top: y + 4.0,
+            right: x + w - 58.0,
+            bottom: y + 24.0,
+        },
+        fmt_title,
+        fg,
+    );
+    draw_txt(
+        rt,
+        &item.time_label,
+        D2D_RECT_F {
+            left: x + w - 62.0,
+            top: y + 4.0,
+            right: x + w - 2.0,
+            bottom: y + 24.0,
+        },
+        fmt_meta,
+        muted,
+    );
+    draw_txt(
+        rt,
+        &item.body,
+        D2D_RECT_F {
+            left: x + 44.0,
+            top: y + 24.0,
+            right: x + w - 2.0,
+            bottom: y + 46.0,
+        },
+        fmt_body,
+        muted,
+    );
 }
 
 unsafe fn release_notif_dib(st: &mut NotifState) {
@@ -629,7 +945,12 @@ unsafe fn release_notif_dib(st: &mut NotifState) {
     }
 }
 
-unsafe extern "system" fn notif_wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+unsafe extern "system" fn notif_wndproc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
     let ptr = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut NotifState;
     if ptr.is_null() {
         return DefWindowProcW(hwnd, msg, wparam, lparam);
@@ -659,7 +980,11 @@ unsafe extern "system" fn notif_wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lp
         WM_LBUTTONUP => {
             let x = (lparam.0 as i16) as f32 / st.scale.max(1.0);
             let y = ((lparam.0 >> 16) as i16) as f32 / st.scale.max(1.0);
-            if let Some(hit) = st.hits.iter().find(|h| x >= h.r.left && x <= h.r.right && y >= h.r.top && y <= h.r.bottom) {
+            if let Some(hit) = st
+                .hits
+                .iter()
+                .find(|h| x >= h.r.left && x <= h.r.right && y >= h.r.top && y <= h.r.bottom)
+            {
                 match hit.action.clone() {
                     HitAction::Dismiss => {
                         let _ = KillTimer(hwnd, TIMER_AUTO_HIDE);
@@ -686,8 +1011,12 @@ unsafe extern "system" fn notif_wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lp
         windows::Win32::UI::WindowsAndMessaging::WM_DESTROY => {
             let _ = KillTimer(hwnd, TIMER_AUTO_HIDE);
             SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
-            if !st.dib.0.is_null() { let _ = DeleteObject(st.dib); }
-            if !st.mem_dc.0.is_null() { let _ = DeleteDC(st.mem_dc); }
+            if !st.dib.0.is_null() {
+                let _ = DeleteObject(st.dib);
+            }
+            if !st.mem_dc.0.is_null() {
+                let _ = DeleteDC(st.mem_dc);
+            }
             drop(Box::from_raw(ptr));
             LRESULT(0)
         }
@@ -702,8 +1031,26 @@ unsafe fn make_fmt(
     align: windows::Win32::Graphics::DirectWrite::DWRITE_TEXT_ALIGNMENT,
 ) -> Option<IDWriteTextFormat> {
     let f = dw
-        .CreateTextFormat(w!("Segoe UI Variable Text"), None, weight, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size, w!("en-us"))
-        .or_else(|_| dw.CreateTextFormat(w!("Segoe UI"), None, weight, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size, w!("en-us")))
+        .CreateTextFormat(
+            w!("Segoe UI Variable Text"),
+            None,
+            weight,
+            DWRITE_FONT_STYLE_NORMAL,
+            DWRITE_FONT_STRETCH_NORMAL,
+            size,
+            w!("en-us"),
+        )
+        .or_else(|_| {
+            dw.CreateTextFormat(
+                w!("Segoe UI"),
+                None,
+                weight,
+                DWRITE_FONT_STYLE_NORMAL,
+                DWRITE_FONT_STRETCH_NORMAL,
+                size,
+                w!("en-us"),
+            )
+        })
         .ok()?;
     let _ = f.SetTextAlignment(align);
     let _ = f.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
@@ -711,9 +1058,22 @@ unsafe fn make_fmt(
     Some(f)
 }
 
-unsafe fn draw_txt(rt: &ID2D1DCRenderTarget, text: &str, r: D2D_RECT_F, fmt: &IDWriteTextFormat, c: D2D1_COLOR_F) {
+unsafe fn draw_txt(
+    rt: &ID2D1DCRenderTarget,
+    text: &str,
+    r: D2D_RECT_F,
+    fmt: &IDWriteTextFormat,
+    c: D2D1_COLOR_F,
+) {
     let wide: Vec<u16> = text.encode_utf16().collect();
     if let Ok(b) = rt.CreateSolidColorBrush(&c, None) {
-        rt.DrawText(&wide, fmt, &r, &b, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
+        rt.DrawText(
+            &wide,
+            fmt,
+            &r,
+            &b,
+            D2D1_DRAW_TEXT_OPTIONS_CLIP,
+            DWRITE_MEASURING_MODE_NATURAL,
+        );
     }
 }

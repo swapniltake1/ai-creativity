@@ -51,9 +51,19 @@ pub fn show_item_menu(hwnd: HWND, item: Option<&DockItem>) -> ContextAction {
                     let prefix = if win.is_foreground { "• " } else { "  " };
                     let short: String = win.title.chars().take(48).collect();
                     let label = HSTRING::from(format!("{}{}", prefix, short));
-                    let _ = AppendMenuW(menu, MF_STRING, CMD_WINDOW_BASE + idx, PCWSTR(label.as_ptr()));
+                    let _ = AppendMenuW(
+                        menu,
+                        MF_STRING,
+                        CMD_WINDOW_BASE + idx,
+                        PCWSTR(label.as_ptr()),
+                    );
                 }
-                let _ = AppendMenuW(menu, MF_STRING, CMD_SHOW_ALL_WINDOWS, w!("Show All Windows (Exposé)"));
+                let _ = AppendMenuW(
+                    menu,
+                    MF_STRING,
+                    CMD_SHOW_ALL_WINDOWS,
+                    w!("Show All Windows (Exposé)"),
+                );
                 let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
             }
 
@@ -61,7 +71,11 @@ pub fn show_item_menu(hwnd: HWND, item: Option<&DockItem>) -> ContextAction {
                 let _ = AppendMenuW(menu, MF_STRING, CMD_OPEN, w!("Show Recent Downloads"));
                 let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
             } else if !app.is_trash {
-                let open_label = if app.is_running { w!("Show / Activate") } else { w!("Open") };
+                let open_label = if app.is_running {
+                    w!("Show / Activate")
+                } else {
+                    w!("Open")
+                };
                 let _ = AppendMenuW(menu, MF_STRING, CMD_OPEN, open_label);
                 let _ = AppendMenuW(menu, MF_STRING, CMD_NEW_WINDOW, w!("New Window"));
                 let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
@@ -74,10 +88,16 @@ pub fn show_item_menu(hwnd: HWND, item: Option<&DockItem>) -> ContextAction {
 
                 let has_file = !app.target.is_empty() && std::path::Path::new(&app.target).exists();
                 if has_file {
-                    let _ = AppendMenuW(menu, MF_STRING, CMD_OPEN_LOCATION, w!("Open File Location"));
+                    let _ =
+                        AppendMenuW(menu, MF_STRING, CMD_OPEN_LOCATION, w!("Open File Location"));
                     let _ = AppendMenuW(menu, MF_STRING, CMD_PROPERTIES, w!("Properties"));
                 } else {
-                    let _ = AppendMenuW(menu, MF_STRING | MF_GRAYED, CMD_PROPERTIES, w!("Properties"));
+                    let _ = AppendMenuW(
+                        menu,
+                        MF_STRING | MF_GRAYED,
+                        CMD_PROPERTIES,
+                        w!("Properties"),
+                    );
                 }
 
                 if app.is_running {
@@ -93,7 +113,12 @@ pub fn show_item_menu(hwnd: HWND, item: Option<&DockItem>) -> ContextAction {
         }
 
         let _ = AppendMenuW(menu, MF_STRING, CMD_SETTINGS, w!("Dock Settings..."));
-        let _ = AppendMenuW(menu, MF_STRING, CMD_RESTORE_TASKBAR, w!("Restore Windows Taskbar"));
+        let _ = AppendMenuW(
+            menu,
+            MF_STRING,
+            CMD_RESTORE_TASKBAR,
+            w!("Restore Windows Taskbar"),
+        );
 
         let mut pt = POINT::default();
         let _ = GetCursorPos(&mut pt);

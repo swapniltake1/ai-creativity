@@ -26,24 +26,23 @@ use windows::Win32::Graphics::Gdi::{InvalidateRect, ValidateRect, HBRUSH};
 use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
+use windows::Win32::UI::Input::KeyboardAndMouse::SetCapture;
 use windows::Win32::UI::Shell::{
     FileOpenDialog, IFileOpenDialog, FOS_FILEMUSTEXIST, SIGDN_FILESYSPATH,
 };
-use windows::Win32::UI::Input::KeyboardAndMouse::SetCapture;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, GetClientRect, GetWindowLongPtrW,
-    LoadCursorW, PostMessageW, RegisterClassW, SetForegroundWindow,
-    SetWindowLongPtrW, ShowWindow, CREATESTRUCTW, CW_USEDEFAULT, GWLP_USERDATA, IDC_ARROW,
-    SW_SHOW, WM_APP, WM_CLOSE, WM_CREATE, WM_DESTROY, WM_LBUTTONDOWN, WM_LBUTTONUP,
-    WM_MOUSEMOVE, WM_PAINT, WM_SIZE, WNDCLASSW, WS_CAPTION, WS_CLIPCHILDREN, WS_MINIMIZEBOX,
-    WS_OVERLAPPED, WS_SYSMENU,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, GetClientRect, GetWindowLongPtrW, LoadCursorW,
+    PostMessageW, RegisterClassW, SetForegroundWindow, SetWindowLongPtrW, ShowWindow,
+    CREATESTRUCTW, CW_USEDEFAULT, GWLP_USERDATA, IDC_ARROW, SW_SHOW, WM_APP, WM_CLOSE, WM_CREATE,
+    WM_DESTROY, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_PAINT, WM_SIZE, WNDCLASSW,
+    WS_CAPTION, WS_CLIPCHILDREN, WS_MINIMIZEBOX, WS_OVERLAPPED, WS_SYSMENU,
 };
 
 use crate::dock::renderer::is_dark_theme;
 use crate::models::application::normalize_app_id;
 use crate::models::{
-    AccentColor, AnimationSpeed, CornerStyle, DockConfig, DockPosition, IconStyle,
-    MonitorInfo, MonitorTarget, PinnedApp, TaskbarMode, ThemeMode, WidgetStyle,
+    AccentColor, AnimationSpeed, AppearanceProfile, CornerStyle, DockConfig, DockPosition,
+    IconStyle, MonitorInfo, MonitorTarget, PinnedApp, TaskbarMode, ThemeMode, WidgetStyle,
 };
 use crate::services::{configuration, logging, recovery};
 use crate::windows::{display_manager, shortcut_resolver, startup_manager};
@@ -124,6 +123,7 @@ enum HitAction {
     ToggleAutoTrimRam,
     SetTheme(ThemeMode),
     SetAccent(AccentColor),
+    ApplyProfile(AppearanceProfile),
     SetCornerStyle(CornerStyle),
     SetIconStyle(IconStyle),
     CycleDotStyle,
@@ -141,18 +141,19 @@ enum HitAction {
     ToggleClockSeconds,
     ToggleClockDate,
     ToggleKeepAwake,
+    ToggleFocusBadges,
     // Desktop Widget
     ToggleWidget,
     SetWidgetStyle(WidgetStyle),
     ToggleWidgetOnTop,
     ResetWidgetPos,
-    // Alerts & Hot Corners
+    // Alerts, Clipboard & Hot Corners
     ToggleAutoNotifs,
-    ToggleNotifyWifi,
-    ToggleNotifyBattery,
-    ToggleNotifyAudio,
-    ToggleNotifyDisplays,
+    ToggleNotifySystem,
     ToggleNotifyDownloads,
+    ToggleClipEnabled,
+    ToggleClipSensitive,
+    ToggleClipClearExit,
     ToggleHotCorners,
     CycleCorner(u8),
     // Taskbar & Displays
@@ -193,6 +194,7 @@ enum SliderId {
     WidgetOpacity,
     FocusMinutes,
     NotifDuration,
+    HotCornerDelay,
 }
 
 #[derive(Clone)]
@@ -284,12 +286,42 @@ impl SettingsState {
             self.rt = factory.CreateHwndRenderTarget(&props, &hprops).ok();
 
             if let Ok(dw) = DWriteCreateFactory::<IDWriteFactory>(DWRITE_FACTORY_TYPE_SHARED) {
-                self.fmt_title = make_fmt(&dw, 21.0, DWRITE_FONT_WEIGHT_BOLD, DWRITE_TEXT_ALIGNMENT_LEADING);
-                self.fmt_section = make_fmt(&dw, 12.0, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_LEADING);
-                self.fmt_body = make_fmt(&dw, 13.5, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_LEADING);
-                self.fmt_body_right = make_fmt(&dw, 12.5, DWRITE_FONT_WEIGHT_MEDIUM, DWRITE_TEXT_ALIGNMENT_TRAILING);
-                self.fmt_small = make_fmt(&dw, 11.5, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_LEADING);
-                self.fmt_center = make_fmt(&dw, 12.5, DWRITE_FONT_WEIGHT_MEDIUM, DWRITE_TEXT_ALIGNMENT_CENTER);
+                self.fmt_title = make_fmt(
+                    &dw,
+                    21.0,
+                    DWRITE_FONT_WEIGHT_BOLD,
+                    DWRITE_TEXT_ALIGNMENT_LEADING,
+                );
+                self.fmt_section = make_fmt(
+                    &dw,
+                    12.0,
+                    DWRITE_FONT_WEIGHT_SEMI_BOLD,
+                    DWRITE_TEXT_ALIGNMENT_LEADING,
+                );
+                self.fmt_body = make_fmt(
+                    &dw,
+                    13.5,
+                    DWRITE_FONT_WEIGHT_NORMAL,
+                    DWRITE_TEXT_ALIGNMENT_LEADING,
+                );
+                self.fmt_body_right = make_fmt(
+                    &dw,
+                    12.5,
+                    DWRITE_FONT_WEIGHT_MEDIUM,
+                    DWRITE_TEXT_ALIGNMENT_TRAILING,
+                );
+                self.fmt_small = make_fmt(
+                    &dw,
+                    11.5,
+                    DWRITE_FONT_WEIGHT_NORMAL,
+                    DWRITE_TEXT_ALIGNMENT_LEADING,
+                );
+                self.fmt_center = make_fmt(
+                    &dw,
+                    12.5,
+                    DWRITE_FONT_WEIGHT_MEDIUM,
+                    DWRITE_TEXT_ALIGNMENT_CENTER,
+                );
                 self.dwrite = Some(dw);
             }
         }
@@ -312,7 +344,12 @@ impl SettingsState {
         let cfg = self.config.lock().unwrap().clone();
         let _ = configuration::save_config(&cfg);
         unsafe {
-            let _ = PostMessageW(self.dock_hwnd, WM_MACDOCK_CONFIG_UPDATED, WPARAM(0), LPARAM(0));
+            let _ = PostMessageW(
+                self.dock_hwnd,
+                WM_MACDOCK_CONFIG_UPDATED,
+                WPARAM(0),
+                LPARAM(0),
+            );
         }
     }
 }
@@ -462,7 +499,12 @@ unsafe extern "system" fn settings_wndproc(
                 if let Some(slider) = state
                     .sliders
                     .iter()
-                    .find(|s| x >= s.rect.left - 8.0 && x <= s.rect.right + 8.0 && y >= s.rect.top - 8.0 && y <= s.rect.bottom + 8.0)
+                    .find(|s| {
+                        x >= s.rect.left - 8.0
+                            && x <= s.rect.right + 8.0
+                            && y >= s.rect.top - 8.0
+                            && y <= s.rect.bottom + 8.0
+                    })
                     .cloned()
                 {
                     SetCapture(hwnd);
@@ -475,7 +517,12 @@ unsafe extern "system" fn settings_wndproc(
                 if let Some(hit) = state
                     .hits
                     .iter()
-                    .find(|h| x >= h.rect.left && x <= h.rect.right && y >= h.rect.top && y <= h.rect.bottom)
+                    .find(|h| {
+                        x >= h.rect.left
+                            && x <= h.rect.right
+                            && y >= h.rect.top
+                            && y <= h.rect.bottom
+                    })
                     .cloned()
                 {
                     handle_hit(hwnd, state, hit.action);
@@ -533,7 +580,12 @@ unsafe extern "system" fn settings_wndproc(
             let ptr = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut SettingsState;
             if !ptr.is_null() {
                 let state = Box::from_raw(ptr);
-                let _ = PostMessageW(state.dock_hwnd, WM_MACDOCK_SETTINGS_CLOSED, WPARAM(0), LPARAM(0));
+                let _ = PostMessageW(
+                    state.dock_hwnd,
+                    WM_MACDOCK_SETTINGS_CLOSED,
+                    WPARAM(0),
+                    LPARAM(0),
+                );
                 SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
             }
             LRESULT(0)
@@ -559,7 +611,8 @@ fn ptr_dip(lparam: LPARAM, dpi: f32) -> (f32, f32) {
 }
 
 fn apply_slider(state: &mut SettingsState, slider: &SliderRegion, x: f32) {
-    let t = ((x - slider.rect.left) / (slider.rect.right - slider.rect.left).max(1.0)).clamp(0.0, 1.0);
+    let t =
+        ((x - slider.rect.left) / (slider.rect.right - slider.rect.left).max(1.0)).clamp(0.0, 1.0);
     let val = slider.min + t * (slider.max - slider.min);
     {
         let mut cfg = state.config.lock().unwrap();
@@ -573,11 +626,17 @@ fn apply_slider(state: &mut SettingsState, slider: &SliderRegion, x: f32) {
             SliderId::WidgetOpacity => cfg.widget_opacity = (val * 100.0).round() / 100.0,
             SliderId::FocusMinutes => cfg.focus_timer_minutes = val.round() as u32,
             SliderId::NotifDuration => cfg.notification_duration_secs = val.round() as u32,
+            SliderId::HotCornerDelay => cfg.hot_corner_delay_ms = (val / 50.0).round() as u32 * 50,
         }
         cfg.sanitize();
     }
     unsafe {
-        let _ = PostMessageW(state.dock_hwnd, WM_MACDOCK_CONFIG_UPDATED, WPARAM(0), LPARAM(0));
+        let _ = PostMessageW(
+            state.dock_hwnd,
+            WM_MACDOCK_CONFIG_UPDATED,
+            WPARAM(0),
+            LPARAM(0),
+        );
     }
 }
 
@@ -682,6 +741,13 @@ fn handle_hit(hwnd: HWND, state: &mut SettingsState, action: HitAction) {
         HitAction::SetAccent(ac) => {
             state.config.lock().unwrap().accent_color = ac;
         }
+        HitAction::ApplyProfile(prof) => {
+            {
+                let mut cfg = state.config.lock().unwrap();
+                prof.apply(&mut cfg);
+            }
+            state.apply_dwm_theme(hwnd);
+        }
         HitAction::SetCornerStyle(cs) => {
             state.config.lock().unwrap().corner_style = cs;
         }
@@ -740,6 +806,22 @@ fn handle_hit(hwnd: HWND, state: &mut SettingsState, action: HitAction) {
             };
             crate::windows::system_status::set_keep_awake(next);
         }
+        HitAction::ToggleFocusBadges => {
+            let mut cfg = state.config.lock().unwrap();
+            cfg.focus_suppress_badges = !cfg.focus_suppress_badges;
+        }
+        HitAction::ToggleClipEnabled => {
+            let mut cfg = state.config.lock().unwrap();
+            cfg.clipboard_history_enabled = !cfg.clipboard_history_enabled;
+        }
+        HitAction::ToggleClipSensitive => {
+            let mut cfg = state.config.lock().unwrap();
+            cfg.clipboard_skip_sensitive = !cfg.clipboard_skip_sensitive;
+        }
+        HitAction::ToggleClipClearExit => {
+            let mut cfg = state.config.lock().unwrap();
+            cfg.clipboard_clear_on_exit = !cfg.clipboard_clear_on_exit;
+        }
         HitAction::ToggleWidget => {
             let mut cfg = state.config.lock().unwrap();
             cfg.show_desktop_widget = !cfg.show_desktop_widget;
@@ -760,21 +842,13 @@ fn handle_hit(hwnd: HWND, state: &mut SettingsState, action: HitAction) {
             let mut cfg = state.config.lock().unwrap();
             cfg.auto_notifications_enabled = !cfg.auto_notifications_enabled;
         }
-        HitAction::ToggleNotifyWifi => {
+        HitAction::ToggleNotifySystem => {
             let mut cfg = state.config.lock().unwrap();
-            cfg.notify_wifi = !cfg.notify_wifi;
-        }
-        HitAction::ToggleNotifyBattery => {
-            let mut cfg = state.config.lock().unwrap();
-            cfg.notify_battery = !cfg.notify_battery;
-        }
-        HitAction::ToggleNotifyAudio => {
-            let mut cfg = state.config.lock().unwrap();
-            cfg.notify_audio = !cfg.notify_audio;
-        }
-        HitAction::ToggleNotifyDisplays => {
-            let mut cfg = state.config.lock().unwrap();
-            cfg.notify_displays = !cfg.notify_displays;
+            let next = !(cfg.notify_wifi && cfg.notify_battery && cfg.notify_audio);
+            cfg.notify_wifi = next;
+            cfg.notify_battery = next;
+            cfg.notify_audio = next;
+            cfg.notify_displays = next;
         }
         HitAction::ToggleNotifyDownloads => {
             let mut cfg = state.config.lock().unwrap();
@@ -834,7 +908,12 @@ fn handle_hit(hwnd: HWND, state: &mut SettingsState, action: HitAction) {
             state.config.lock().unwrap().taskbar_mode = TaskbarMode::Coexist;
             recovery::restore_taskbar_safely();
             unsafe {
-                let _ = PostMessageW(state.dock_hwnd, WM_MACDOCK_RESTORE_TASKBAR, WPARAM(0), LPARAM(0));
+                let _ = PostMessageW(
+                    state.dock_hwnd,
+                    WM_MACDOCK_RESTORE_TASKBAR,
+                    WPARAM(0),
+                    LPARAM(0),
+                );
             }
         }
         HitAction::SetMonitor(target) => {
@@ -868,7 +947,13 @@ fn handle_hit(hwnd: HWND, state: &mut SettingsState, action: HitAction) {
         }
         HitAction::PinScrollDown => {
             should_notify = false;
-            let max_s = state.config.lock().unwrap().pinned_apps.len().saturating_sub(7);
+            let max_s = state
+                .config
+                .lock()
+                .unwrap()
+                .pinned_apps
+                .len()
+                .saturating_sub(7);
             state.pins_scroll = (state.pins_scroll + 1).min(max_s);
         }
         HitAction::WinClose => {
@@ -952,7 +1037,8 @@ fn handle_hit(hwnd: HWND, state: &mut SettingsState, action: HitAction) {
 
 fn pick_application_file(hwnd: HWND) -> Option<String> {
     unsafe {
-        let dialog: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok()?;
+        let dialog: IFileOpenDialog =
+            CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok()?;
         let opts = dialog.GetOptions().ok()?;
         let _ = dialog.SetOptions(opts | FOS_FILEMUSTEXIST);
         let _ = dialog.SetTitle(w!("Select Application or Shortcut to Pin"));
@@ -980,14 +1066,40 @@ unsafe fn paint_settings(hwnd: HWND, state: &mut SettingsState) {
     state.hits.clear();
     state.sliders.clear();
 
-    let Some(rt) = state.rt.clone() else { return; };
+    let Some(rt) = state.rt.clone() else {
+        return;
+    };
 
-    let bg = if is_dark { col(0.11, 0.11, 0.13, 1.0) } else { col(0.96, 0.96, 0.97, 1.0) };
-    let sidebar_bg = if is_dark { col(0.15, 0.15, 0.17, 1.0) } else { col(0.91, 0.92, 0.94, 1.0) };
-    let card_bg = if is_dark { col(0.17, 0.17, 0.20, 1.0) } else { col(1.0, 1.0, 1.0, 1.0) };
-    let border_col = if is_dark { col(1.0, 1.0, 1.0, 0.09) } else { col(0.0, 0.0, 0.0, 0.08) };
-    let text_primary = if is_dark { col(0.95, 0.96, 0.98, 1.0) } else { col(0.10, 0.11, 0.13, 1.0) };
-    let text_muted = if is_dark { col(0.64, 0.66, 0.72, 1.0) } else { col(0.42, 0.44, 0.49, 1.0) };
+    let bg = if is_dark {
+        col(0.11, 0.11, 0.13, 1.0)
+    } else {
+        col(0.96, 0.96, 0.97, 1.0)
+    };
+    let sidebar_bg = if is_dark {
+        col(0.15, 0.15, 0.17, 1.0)
+    } else {
+        col(0.91, 0.92, 0.94, 1.0)
+    };
+    let card_bg = if is_dark {
+        col(0.17, 0.17, 0.20, 1.0)
+    } else {
+        col(1.0, 1.0, 1.0, 1.0)
+    };
+    let border_col = if is_dark {
+        col(1.0, 1.0, 1.0, 0.09)
+    } else {
+        col(0.0, 0.0, 0.0, 0.08)
+    };
+    let text_primary = if is_dark {
+        col(0.95, 0.96, 0.98, 1.0)
+    } else {
+        col(0.10, 0.11, 0.13, 1.0)
+    };
+    let text_muted = if is_dark {
+        col(0.64, 0.66, 0.72, 1.0)
+    } else {
+        col(0.42, 0.44, 0.49, 1.0)
+    };
     let (ar, ag, ab) = cfg.accent_color.rgb();
     let accent = col(ar, ag, ab, 1.0);
 
@@ -999,48 +1111,157 @@ unsafe fn paint_settings(hwnd: HWND, state: &mut SettingsState) {
         rt.FillRectangle(&rect(0.0, 0.0, SIDEBAR_W, h), &sb);
     }
     if let Ok(bd) = rt.CreateSolidColorBrush(&border_col, None) {
-        rt.DrawLine(D2D_POINT_2F { x: SIDEBAR_W, y: 0.0 }, D2D_POINT_2F { x: SIDEBAR_W, y: h }, &bd, 1.0, None);
+        rt.DrawLine(
+            D2D_POINT_2F {
+                x: SIDEBAR_W,
+                y: 0.0,
+            },
+            D2D_POINT_2F { x: SIDEBAR_W, y: h },
+            &bd,
+            1.0,
+            None,
+        );
     }
 
     // Sidebar macOS traffic-light buttons (Red=Close, Yellow=Minimize, Green=Zoom)
     let tl_lights = [
-        (24.0_f32, col(1.0, 0.37, 0.34, 1.0), col(0.82, 0.22, 0.19, 1.0), HitAction::WinClose),
-        (44.0_f32, col(1.0, 0.74, 0.18, 1.0), col(0.84, 0.58, 0.08, 1.0), HitAction::WinMinimize),
-        (64.0_f32, col(0.16, 0.79, 0.25, 1.0), col(0.10, 0.62, 0.18, 1.0), HitAction::WinToggleMax),
+        (
+            24.0_f32,
+            col(1.0, 0.37, 0.34, 1.0),
+            col(0.82, 0.22, 0.19, 1.0),
+            HitAction::WinClose,
+        ),
+        (
+            44.0_f32,
+            col(1.0, 0.74, 0.18, 1.0),
+            col(0.84, 0.58, 0.08, 1.0),
+            HitAction::WinMinimize,
+        ),
+        (
+            64.0_f32,
+            col(0.16, 0.79, 0.25, 1.0),
+            col(0.10, 0.62, 0.18, 1.0),
+            HitAction::WinToggleMax,
+        ),
     ];
     for (lx, fc, rc_col, act) in tl_lights {
         if let Ok(fb) = rt.CreateSolidColorBrush(&fc, None) {
-            rt.FillEllipse(&windows::Win32::Graphics::Direct2D::D2D1_ELLIPSE { point: D2D_POINT_2F { x: lx, y: 18.0 }, radiusX: 6.2, radiusY: 6.2 }, &fb);
+            rt.FillEllipse(
+                &windows::Win32::Graphics::Direct2D::D2D1_ELLIPSE {
+                    point: D2D_POINT_2F { x: lx, y: 18.0 },
+                    radiusX: 6.2,
+                    radiusY: 6.2,
+                },
+                &fb,
+            );
         }
         if let Ok(rb) = rt.CreateSolidColorBrush(&rc_col, None) {
-            rt.DrawEllipse(&windows::Win32::Graphics::Direct2D::D2D1_ELLIPSE { point: D2D_POINT_2F { x: lx, y: 18.0 }, radiusX: 6.2, radiusY: 6.2 }, &rb, 0.8, None);
+            rt.DrawEllipse(
+                &windows::Win32::Graphics::Direct2D::D2D1_ELLIPSE {
+                    point: D2D_POINT_2F { x: lx, y: 18.0 },
+                    radiusX: 6.2,
+                    radiusY: 6.2,
+                },
+                &rb,
+                0.8,
+                None,
+            );
         }
         if state.tl_hover {
             if let Ok(gb) = rt.CreateSolidColorBrush(&col(0.18, 0.06, 0.06, 0.78), None) {
                 match act {
                     HitAction::WinClose => {
-                        rt.DrawLine(D2D_POINT_2F { x: lx - 2.4, y: 15.6 }, D2D_POINT_2F { x: lx + 2.4, y: 20.4 }, &gb, 1.2, None);
-                        rt.DrawLine(D2D_POINT_2F { x: lx + 2.4, y: 15.6 }, D2D_POINT_2F { x: lx - 2.4, y: 20.4 }, &gb, 1.2, None);
+                        rt.DrawLine(
+                            D2D_POINT_2F {
+                                x: lx - 2.4,
+                                y: 15.6,
+                            },
+                            D2D_POINT_2F {
+                                x: lx + 2.4,
+                                y: 20.4,
+                            },
+                            &gb,
+                            1.2,
+                            None,
+                        );
+                        rt.DrawLine(
+                            D2D_POINT_2F {
+                                x: lx + 2.4,
+                                y: 15.6,
+                            },
+                            D2D_POINT_2F {
+                                x: lx - 2.4,
+                                y: 20.4,
+                            },
+                            &gb,
+                            1.2,
+                            None,
+                        );
                     }
                     HitAction::WinMinimize => {
-                        rt.DrawLine(D2D_POINT_2F { x: lx - 2.7, y: 18.0 }, D2D_POINT_2F { x: lx + 2.7, y: 18.0 }, &gb, 1.2, None);
+                        rt.DrawLine(
+                            D2D_POINT_2F {
+                                x: lx - 2.7,
+                                y: 18.0,
+                            },
+                            D2D_POINT_2F {
+                                x: lx + 2.7,
+                                y: 18.0,
+                            },
+                            &gb,
+                            1.2,
+                            None,
+                        );
                     }
                     _ => {
-                        rt.DrawLine(D2D_POINT_2F { x: lx - 2.7, y: 18.0 }, D2D_POINT_2F { x: lx + 2.7, y: 18.0 }, &gb, 1.2, None);
-                        rt.DrawLine(D2D_POINT_2F { x: lx, y: 15.3 }, D2D_POINT_2F { x: lx, y: 20.7 }, &gb, 1.2, None);
+                        rt.DrawLine(
+                            D2D_POINT_2F {
+                                x: lx - 2.7,
+                                y: 18.0,
+                            },
+                            D2D_POINT_2F {
+                                x: lx + 2.7,
+                                y: 18.0,
+                            },
+                            &gb,
+                            1.2,
+                            None,
+                        );
+                        rt.DrawLine(
+                            D2D_POINT_2F { x: lx, y: 15.3 },
+                            D2D_POINT_2F { x: lx, y: 20.7 },
+                            &gb,
+                            1.2,
+                            None,
+                        );
                     }
                 }
             }
         }
-        state.hits.push(HitRegion { rect: rect(lx - 8.0, 10.0, lx + 8.0, 26.0), action: act });
+        state.hits.push(HitRegion {
+            rect: rect(lx - 8.0, 10.0, lx + 8.0, 26.0),
+            action: act,
+        });
     }
 
     // Sidebar header
     if let Some(fmt) = &state.fmt_title {
-        draw_text(&rt, "MacDock", rect(20.0, 32.0, SIDEBAR_W - 12.0, 58.0), fmt, text_primary);
+        draw_text(
+            &rt,
+            "MacDock",
+            rect(20.0, 32.0, SIDEBAR_W - 12.0, 58.0),
+            fmt,
+            text_primary,
+        );
     }
     if let Some(fmt) = &state.fmt_small {
-        draw_text(&rt, "v3.0.1 · macOS for Win 11", rect(20.0, 56.0, SIDEBAR_W - 12.0, 72.0), fmt, text_muted);
+        draw_text(
+            &rt,
+            "v4.0.0 · macOS for Win 11",
+            rect(20.0, 56.0, SIDEBAR_W - 12.0, 72.0),
+            fmt,
+            text_muted,
+        );
     }
 
     // Sidebar tabs
@@ -1051,9 +1272,19 @@ unsafe fn paint_settings(hwnd: HWND, state: &mut SettingsState) {
         if active {
             fill_rr(&rt, r, 8.0, accent);
         }
-        let tc = if active { col(1.0, 1.0, 1.0, 1.0) } else { text_primary };
+        let tc = if active {
+            col(1.0, 1.0, 1.0, 1.0)
+        } else {
+            text_primary
+        };
         if let Some(fmt) = &state.fmt_body {
-            draw_text(&rt, tab.label(), rect(24.0, ty, SIDEBAR_W - 18.0, ty + 32.0), fmt, tc);
+            draw_text(
+                &rt,
+                tab.label(),
+                rect(24.0, ty, SIDEBAR_W - 18.0, ty + 32.0),
+                fmt,
+                tc,
+            );
         }
         state.hits.push(HitRegion {
             rect: r,
@@ -1065,7 +1296,13 @@ unsafe fn paint_settings(hwnd: HWND, state: &mut SettingsState) {
     let cx = SIDEBAR_W + 28.0;
     let cw = (w - cx - 28.0).max(200.0);
     if let Some(fmt) = &state.fmt_title {
-        draw_text(&rt, state.active_tab.label(), rect(cx, 18.0, cx + cw, 50.0), fmt, text_primary);
+        draw_text(
+            &rt,
+            state.active_tab.label(),
+            rect(cx, 18.0, cx + cw, 50.0),
+            fmt,
+            text_primary,
+        );
     }
 
     let mut y = 64.0;
@@ -1096,33 +1333,110 @@ unsafe fn paint_settings(hwnd: HWND, state: &mut SettingsState) {
             let card_top = y;
             let card_h = 44.0 * 2.0;
             fill_card(&ctx, rect(cx, card_top, cx + cw, card_top + card_h));
-            draw_toggle_row(&ctx, &mut state.hits, cx, y, cw, "Launch MacDock when Windows starts", cfg.launch_at_startup, HitAction::ToggleStartup, true);
+            draw_toggle_row(
+                &ctx,
+                &mut state.hits,
+                cx,
+                y,
+                cw,
+                "Launch MacDock when Windows starts",
+                cfg.launch_at_startup,
+                HitAction::ToggleStartup,
+                true,
+            );
             y += 44.0;
-            draw_toggle_row(&ctx, &mut state.hits, cx, y, cw, "Show Dock on screen", cfg.visible, HitAction::ToggleVisible, false);
+            draw_toggle_row(
+                &ctx,
+                &mut state.hits,
+                cx,
+                y,
+                cw,
+                "Show Dock on screen",
+                cfg.visible,
+                HitAction::ToggleVisible,
+                false,
+            );
             y += 58.0;
 
             draw_section_label(&ctx, "INTERACTION", cx, &mut y, cw);
             let card2_top = y;
             let rows = [
-                ("Click active app to minimize", cfg.click_active_to_minimize, HitAction::ToggleClickMinimize),
-                ("Scroll wheel on Dock icon cycles windows", cfg.scroll_wheel_cycles_windows, HitAction::ToggleScrollCycle),
-                ("Scroll wheel on Menu Bar / empty Dock adjusts volume", cfg.scroll_wheel_volume, HitAction::ToggleScrollVol),
-                ("Bounce icon while launching", cfg.bounce_on_launch, HitAction::ToggleBounce),
-                ("Show running indicator dots", cfg.show_running_indicators, HitAction::ToggleIndicators),
-                ("Show multi-window count badge (2, 3...)", cfg.show_window_count_badge, HitAction::ToggleWindowBadge),
-                ("Show unpinned running apps", cfg.show_running_apps, HitAction::ToggleShowRunning),
-                ("Live window preview thumbnails on hover", cfg.show_window_previews, HitAction::ToggleWindowPreviews),
-                ("Show hover tooltips", cfg.show_tooltips, HitAction::ToggleTooltips),
-                ("Show Downloads Stack next to Recycle Bin", cfg.show_downloads_stack, HitAction::ToggleDownloads),
-                ("Show Recycle Bin on Dock", cfg.show_recycle_bin, HitAction::ToggleRecycleBin),
-                ("Auto-trim idle RAM every 60s (low memory mode)", cfg.auto_trim_ram, HitAction::ToggleAutoTrimRam),
+                (
+                    "Click active app to minimize",
+                    cfg.click_active_to_minimize,
+                    HitAction::ToggleClickMinimize,
+                ),
+                (
+                    "Scroll wheel on Dock icon cycles windows",
+                    cfg.scroll_wheel_cycles_windows,
+                    HitAction::ToggleScrollCycle,
+                ),
+                (
+                    "Scroll wheel on Menu Bar / empty Dock adjusts volume",
+                    cfg.scroll_wheel_volume,
+                    HitAction::ToggleScrollVol,
+                ),
+                (
+                    "Bounce icon while launching",
+                    cfg.bounce_on_launch,
+                    HitAction::ToggleBounce,
+                ),
+                (
+                    "Show running indicator dots",
+                    cfg.show_running_indicators,
+                    HitAction::ToggleIndicators,
+                ),
+                (
+                    "Show multi-window count badge (2, 3...)",
+                    cfg.show_window_count_badge,
+                    HitAction::ToggleWindowBadge,
+                ),
+                (
+                    "Show unpinned running apps",
+                    cfg.show_running_apps,
+                    HitAction::ToggleShowRunning,
+                ),
+                (
+                    "Live window preview thumbnails on hover",
+                    cfg.show_window_previews,
+                    HitAction::ToggleWindowPreviews,
+                ),
+                (
+                    "Show hover tooltips",
+                    cfg.show_tooltips,
+                    HitAction::ToggleTooltips,
+                ),
+                (
+                    "Show Downloads Stack next to Recycle Bin",
+                    cfg.show_downloads_stack,
+                    HitAction::ToggleDownloads,
+                ),
+                (
+                    "Show Recycle Bin on Dock",
+                    cfg.show_recycle_bin,
+                    HitAction::ToggleRecycleBin,
+                ),
+                (
+                    "Auto-trim idle RAM every 60s (low memory mode)",
+                    cfg.auto_trim_ram,
+                    HitAction::ToggleAutoTrimRam,
+                ),
             ];
             let rh = 34.0;
-            fill_card(&ctx, rect(cx, card2_top, cx + cw, card2_top + rh * rows.len() as f32));
+            fill_card(
+                &ctx,
+                rect(cx, card2_top, cx + cw, card2_top + rh * rows.len() as f32),
+            );
             let total_rows = rows.len();
             for (idx, (lbl, val, act)) in rows.into_iter().enumerate() {
                 if let Some(fmt) = ctx.fmt_body {
-                    draw_text(&rt, lbl, rect(cx + 16.0, y, cx + cw - 72.0, y + rh), fmt, ctx.text_primary);
+                    draw_text(
+                        &rt,
+                        lbl,
+                        rect(cx + 16.0, y, cx + cw - 72.0, y + rh),
+                        fmt,
+                        ctx.text_primary,
+                    );
                 }
                 let sw = rect(cx + cw - 58.0, y + 6.0, cx + cw - 16.0, y + 28.0);
                 let track_col = if val {
@@ -1134,7 +1448,12 @@ unsafe fn paint_settings(hwnd: HWND, state: &mut SettingsState) {
                 };
                 fill_rr(&rt, sw, 11.0, track_col);
                 let knob_x = if val { sw.right - 20.0 } else { sw.left + 2.0 };
-                fill_rr(&rt, rect(knob_x, sw.top + 2.0, knob_x + 18.0, sw.bottom - 2.0), 9.0, col(1.0, 1.0, 1.0, 1.0));
+                fill_rr(
+                    &rt,
+                    rect(knob_x, sw.top + 2.0, knob_x + 18.0, sw.bottom - 2.0),
+                    9.0,
+                    col(1.0, 1.0, 1.0, 1.0),
+                );
                 state.hits.push(HitRegion {
                     rect: rect(cx, y, cx + cw, y + rh),
                     action: act,
@@ -1146,19 +1465,72 @@ unsafe fn paint_settings(hwnd: HWND, state: &mut SettingsState) {
             }
         }
         Tab::Appearance => {
+            draw_section_label(
+                &ctx,
+                "APPEARANCE PROFILES (ONE-CLICK PRESETS)",
+                cx,
+                &mut y,
+                cw,
+            );
+            fill_card(&ctx, rect(cx, y, cx + cw, y + 44.0));
+            let pw = (cw - 24.0 - 5.0 * 6.0) / 6.0;
+            for (pi, &prof) in AppearanceProfile::presets().iter().enumerate() {
+                let px = cx + 12.0 + pi as f32 * (pw + 6.0);
+                let pr = rect(px, y + 8.0, px + pw, y + 36.0);
+                let active = cfg.appearance_profile == prof;
+                if active {
+                    fill_rr(&rt, pr, 7.0, ctx.accent);
+                    if let Some(fmt) = ctx.fmt_center {
+                        draw_text(&rt, prof.label(), pr, fmt, col(1.0, 1.0, 1.0, 1.0));
+                    }
+                } else {
+                    draw_small_btn(&ctx, pr, prof.label(), false);
+                }
+                state.hits.push(HitRegion {
+                    rect: pr,
+                    action: HitAction::ApplyProfile(prof),
+                });
+            }
+            y += 52.0;
+
             draw_section_label(&ctx, "THEME, ACCENT & POSITION", cx, &mut y, cw);
             fill_card(&ctx, rect(cx, y, cx + cw, y + 44.0 * 3.0));
             draw_segmented_row(
-                &ctx, &mut state.hits, cx, y, cw, "Theme",
-                &[("Auto", cfg.theme == ThemeMode::Auto, HitAction::SetTheme(ThemeMode::Auto)),
-                  ("Light", cfg.theme == ThemeMode::Light, HitAction::SetTheme(ThemeMode::Light)),
-                  ("Dark", cfg.theme == ThemeMode::Dark, HitAction::SetTheme(ThemeMode::Dark))],
+                &ctx,
+                &mut state.hits,
+                cx,
+                y,
+                cw,
+                "Theme",
+                &[
+                    (
+                        "Auto",
+                        cfg.theme == ThemeMode::Auto,
+                        HitAction::SetTheme(ThemeMode::Auto),
+                    ),
+                    (
+                        "Light",
+                        cfg.theme == ThemeMode::Light,
+                        HitAction::SetTheme(ThemeMode::Light),
+                    ),
+                    (
+                        "Dark",
+                        cfg.theme == ThemeMode::Dark,
+                        HitAction::SetTheme(ThemeMode::Dark),
+                    ),
+                ],
                 true,
             );
             y += 44.0;
             // Accent Color swatch picker row
             if let Some(fmt) = ctx.fmt_body {
-                draw_text(&rt, "Accent Color", rect(cx + 16.0, y, cx + 160.0, y + 44.0), fmt, ctx.text_primary);
+                draw_text(
+                    &rt,
+                    "Accent Color",
+                    rect(cx + 16.0, y, cx + 160.0, y + 44.0),
+                    fmt,
+                    ctx.text_primary,
+                );
             }
             for (si, &ac) in AccentColor::all().iter().enumerate() {
                 let (sr, sg, sb) = ac.rgb();
@@ -1166,9 +1538,20 @@ unsafe fn paint_settings(hwnd: HWND, state: &mut SettingsState) {
                 let sy = y + 22.0;
                 let active = cfg.accent_color == ac;
                 if active {
-                    stroke_rr(&rt, rect(sx - 13.0, sy - 13.0, sx + 13.0, sy + 13.0), 13.0, text_primary, 1.8);
+                    stroke_rr(
+                        &rt,
+                        rect(sx - 13.0, sy - 13.0, sx + 13.0, sy + 13.0),
+                        13.0,
+                        text_primary,
+                        1.8,
+                    );
                 }
-                fill_rr(&rt, rect(sx - 9.5, sy - 9.5, sx + 9.5, sy + 9.5), 9.5, col(sr, sg, sb, 1.0));
+                fill_rr(
+                    &rt,
+                    rect(sx - 9.5, sy - 9.5, sx + 9.5, sy + 9.5),
+                    9.5,
+                    col(sr, sg, sb, 1.0),
+                );
                 state.hits.push(HitRegion {
                     rect: rect(sx - 14.0, sy - 14.0, sx + 14.0, sy + 14.0),
                     action: HitAction::SetAccent(ac),
@@ -1177,10 +1560,29 @@ unsafe fn paint_settings(hwnd: HWND, state: &mut SettingsState) {
             draw_divider(&ctx, cx + 16.0, cx + cw - 16.0, y + 44.0);
             y += 44.0;
             draw_segmented_row(
-                &ctx, &mut state.hits, cx, y, cw, "Dock Position",
-                &[("Bottom", cfg.position == DockPosition::Bottom, HitAction::SetPosition(DockPosition::Bottom)),
-                  ("Left", cfg.position == DockPosition::Left, HitAction::SetPosition(DockPosition::Left)),
-                  ("Right", cfg.position == DockPosition::Right, HitAction::SetPosition(DockPosition::Right))],
+                &ctx,
+                &mut state.hits,
+                cx,
+                y,
+                cw,
+                "Dock Position",
+                &[
+                    (
+                        "Bottom",
+                        cfg.position == DockPosition::Bottom,
+                        HitAction::SetPosition(DockPosition::Bottom),
+                    ),
+                    (
+                        "Left",
+                        cfg.position == DockPosition::Left,
+                        HitAction::SetPosition(DockPosition::Left),
+                    ),
+                    (
+                        "Right",
+                        cfg.position == DockPosition::Right,
+                        HitAction::SetPosition(DockPosition::Right),
+                    ),
+                ],
                 false,
             );
             y += 56.0;
@@ -1188,57 +1590,214 @@ unsafe fn paint_settings(hwnd: HWND, state: &mut SettingsState) {
             draw_section_label(&ctx, "STYLE & GEOMETRY", cx, &mut y, cw);
             fill_card(&ctx, rect(cx, y, cx + cw, y + 44.0 * 4.0));
             draw_segmented_row(
-                &ctx, &mut state.hits, cx, y, cw, "Icon Style",
-                &[("All macOS", cfg.icon_style == IconStyle::SquircleAll, HitAction::SetIconStyle(IconStyle::SquircleAll)),
-                  ("Mixed", cfg.icon_style == IconStyle::SquircleBuiltIn, HitAction::SetIconStyle(IconStyle::SquircleBuiltIn)),
-                  ("Native", cfg.icon_style == IconStyle::NativeOnly, HitAction::SetIconStyle(IconStyle::NativeOnly))],
+                &ctx,
+                &mut state.hits,
+                cx,
+                y,
+                cw,
+                "Icon Style",
+                &[
+                    (
+                        "All macOS",
+                        cfg.icon_style == IconStyle::SquircleAll,
+                        HitAction::SetIconStyle(IconStyle::SquircleAll),
+                    ),
+                    (
+                        "Mixed",
+                        cfg.icon_style == IconStyle::SquircleBuiltIn,
+                        HitAction::SetIconStyle(IconStyle::SquircleBuiltIn),
+                    ),
+                    (
+                        "Native",
+                        cfg.icon_style == IconStyle::NativeOnly,
+                        HitAction::SetIconStyle(IconStyle::NativeOnly),
+                    ),
+                ],
                 true,
             );
             y += 44.0;
             draw_segmented_row(
-                &ctx, &mut state.hits, cx, y, cw, "Corner Style",
-                &[("Rounded", cfg.corner_style == CornerStyle::Rounded, HitAction::SetCornerStyle(CornerStyle::Rounded)),
-                  ("Sharp", cfg.corner_style == CornerStyle::Sharp, HitAction::SetCornerStyle(CornerStyle::Sharp)),
-                  ("Pill", cfg.corner_style == CornerStyle::Pill, HitAction::SetCornerStyle(CornerStyle::Pill))],
+                &ctx,
+                &mut state.hits,
+                cx,
+                y,
+                cw,
+                "Corner Style",
+                &[
+                    (
+                        "Rounded",
+                        cfg.corner_style == CornerStyle::Rounded,
+                        HitAction::SetCornerStyle(CornerStyle::Rounded),
+                    ),
+                    (
+                        "Sharp",
+                        cfg.corner_style == CornerStyle::Sharp,
+                        HitAction::SetCornerStyle(CornerStyle::Sharp),
+                    ),
+                    (
+                        "Pill",
+                        cfg.corner_style == CornerStyle::Pill,
+                        HitAction::SetCornerStyle(CornerStyle::Pill),
+                    ),
+                ],
                 true,
             );
             y += 44.0;
             // Dot Style cycler
             if let Some(fmt) = ctx.fmt_body {
-                draw_text(&rt, "Running Indicator Style", rect(cx + 16.0, y, cx + cw - 150.0, y + 44.0), fmt, ctx.text_primary);
+                draw_text(
+                    &rt,
+                    "Running Indicator Style",
+                    rect(cx + 16.0, y, cx + cw - 150.0, y + 44.0),
+                    fmt,
+                    ctx.text_primary,
+                );
             }
             let db_r = rect(cx + cw - 132.0, y + 8.0, cx + cw - 16.0, y + 36.0);
             draw_small_btn(&ctx, db_r, &format!("{}  ↻", cfg.dot_style.label()), false);
-            state.hits.push(HitRegion { rect: db_r, action: HitAction::CycleDotStyle });
+            state.hits.push(HitRegion {
+                rect: db_r,
+                action: HitAction::CycleDotStyle,
+            });
             draw_divider(&ctx, cx + 16.0, cx + cw - 16.0, y + 44.0);
             y += 44.0;
-            draw_toggle_row(&ctx, &mut state.hits, cx, y, cw, "Show divider separators", cfg.show_separators, HitAction::ToggleSeparators, false);
+            draw_toggle_row(
+                &ctx,
+                &mut state.hits,
+                cx,
+                y,
+                cw,
+                "Show divider separators",
+                cfg.show_separators,
+                HitAction::ToggleSeparators,
+                false,
+            );
             y += 56.0;
 
             draw_section_label(&ctx, "SIZE, SPACING & MAGNIFICATION", cx, &mut y, cw);
             fill_card(&ctx, rect(cx, y, cx + cw, y + 40.0 * 7.0));
-            draw_toggle_row(&ctx, &mut state.hits, cx, y, cw, "Enable hover magnification", cfg.magnification_enabled, HitAction::ToggleMagnification, true);
+            draw_toggle_row(
+                &ctx,
+                &mut state.hits,
+                cx,
+                y,
+                cw,
+                "Enable hover magnification",
+                cfg.magnification_enabled,
+                HitAction::ToggleMagnification,
+                true,
+            );
             y += 40.0;
-            draw_slider_row(&ctx, &mut state.sliders, cx, y, cw, "Icon Size", &format!("{:.0} px", cfg.icon_size), cfg.icon_size, 32.0, 96.0, SliderId::IconSize, true);
+            draw_slider_row(
+                &ctx,
+                &mut state.sliders,
+                cx,
+                y,
+                cw,
+                "Icon Size",
+                &format!("{:.0} px", cfg.icon_size),
+                cfg.icon_size,
+                32.0,
+                96.0,
+                SliderId::IconSize,
+                true,
+            );
             y += 40.0;
-            draw_slider_row(&ctx, &mut state.sliders, cx, y, cw, "Icon Spacing", &format!("{:.2}x", cfg.icon_spacing_scale), cfg.icon_spacing_scale, 0.6, 1.8, SliderId::IconSpacing, true);
+            draw_slider_row(
+                &ctx,
+                &mut state.sliders,
+                cx,
+                y,
+                cw,
+                "Icon Spacing",
+                &format!("{:.2}x", cfg.icon_spacing_scale),
+                cfg.icon_spacing_scale,
+                0.6,
+                1.8,
+                SliderId::IconSpacing,
+                true,
+            );
             y += 40.0;
-            draw_slider_row(&ctx, &mut state.sliders, cx, y, cw, "Magnification", &format!("{:.2}x", cfg.magnification_intensity), cfg.magnification_intensity, 1.0, 2.2, SliderId::Magnification, true);
+            draw_slider_row(
+                &ctx,
+                &mut state.sliders,
+                cx,
+                y,
+                cw,
+                "Magnification",
+                &format!("{:.2}x", cfg.magnification_intensity),
+                cfg.magnification_intensity,
+                1.0,
+                2.2,
+                SliderId::Magnification,
+                true,
+            );
             y += 40.0;
-            draw_slider_row(&ctx, &mut state.sliders, cx, y, cw, "Glass Opacity", &format!("{:.0}%", cfg.transparency * 100.0), cfg.transparency, 0.15, 0.98, SliderId::Transparency, true);
+            draw_slider_row(
+                &ctx,
+                &mut state.sliders,
+                cx,
+                y,
+                cw,
+                "Glass Opacity",
+                &format!("{:.0}%", cfg.transparency * 100.0),
+                cfg.transparency,
+                0.15,
+                0.98,
+                SliderId::Transparency,
+                true,
+            );
             y += 40.0;
-            draw_slider_row(&ctx, &mut state.sliders, cx, y, cw, "Screen Edge Margin", &format!("{:.0} px", cfg.screen_margin), cfg.screen_margin, 0.0, 48.0, SliderId::ScreenMargin, true);
+            draw_slider_row(
+                &ctx,
+                &mut state.sliders,
+                cx,
+                y,
+                cw,
+                "Screen Edge Margin",
+                &format!("{:.0} px", cfg.screen_margin),
+                cfg.screen_margin,
+                0.0,
+                48.0,
+                SliderId::ScreenMargin,
+                true,
+            );
             y += 40.0;
             draw_segmented_row(
-                &ctx, &mut state.hits, cx, y, cw, "Animation Speed",
-                &[("Smooth", cfg.animation_speed == AnimationSpeed::Slow, HitAction::SetAnimSpeed(AnimationSpeed::Slow)),
-                  ("Balanced", cfg.animation_speed == AnimationSpeed::Normal, HitAction::SetAnimSpeed(AnimationSpeed::Normal)),
-                  ("Snappy", cfg.animation_speed == AnimationSpeed::Fast, HitAction::SetAnimSpeed(AnimationSpeed::Fast))],
+                &ctx,
+                &mut state.hits,
+                cx,
+                y,
+                cw,
+                "Animation Speed",
+                &[
+                    (
+                        "Smooth",
+                        cfg.animation_speed == AnimationSpeed::Slow,
+                        HitAction::SetAnimSpeed(AnimationSpeed::Slow),
+                    ),
+                    (
+                        "Balanced",
+                        cfg.animation_speed == AnimationSpeed::Normal,
+                        HitAction::SetAnimSpeed(AnimationSpeed::Normal),
+                    ),
+                    (
+                        "Snappy",
+                        cfg.animation_speed == AnimationSpeed::Fast,
+                        HitAction::SetAnimSpeed(AnimationSpeed::Fast),
+                    ),
+                ],
                 false,
             );
         }
         Tab::MenuBar => {
-            draw_section_label(&ctx, "STATUS BAR VISIBILITY & BOTTOM-RIGHT PILL", cx, &mut y, cw);
+            draw_section_label(
+                &ctx,
+                "STATUS BAR VISIBILITY & BOTTOM-RIGHT PILL",
+                cx,
+                &mut y,
+                cw,
+            );
             fill_card(&ctx, rect(cx, y, cx + cw, y + 44.0));
             draw_toggle_row(
                 &ctx,
@@ -1253,59 +1812,214 @@ unsafe fn paint_settings(hwnd: HWND, state: &mut SettingsState) {
             );
             y += 54.0;
 
-            draw_section_label(&ctx, "TOP MENU BAR ITEMS (PRIMARY DISPLAY ONLY)", cx, &mut y, cw);
+            draw_section_label(
+                &ctx,
+                "TOP MENU BAR ITEMS (PRIMARY DISPLAY ONLY)",
+                cx,
+                &mut y,
+                cw,
+            );
             let rows = [
-                ("Show File / Edit / View / Window / Help menus", cfg.show_menubar_menus, HitAction::ToggleMbMenus),
-                ("Show live CPU & RAM chip (CPU % · GB)", cfg.show_cpu_ram_in_menubar, HitAction::ToggleMbCpuRam),
-                ("Show Wi-Fi icon", cfg.show_menubar_wifi, HitAction::ToggleMbWifi),
-                ("Show Battery icon", cfg.show_menubar_battery, HitAction::ToggleMbBattery),
-                ("Show Spotlight magnifying glass", cfg.show_menubar_spotlight, HitAction::ToggleMbSpotlight),
-                ("Show Notifications Bell icon", cfg.show_menubar_bell, HitAction::ToggleMbBell),
-                ("Use 24-hour clock format", cfg.clock_format_24h, HitAction::ToggleClock24h),
-                ("Show seconds in clock", cfg.show_clock_seconds, HitAction::ToggleClockSeconds),
-                ("Show date next to time", cfg.show_clock_date, HitAction::ToggleClockDate),
-                ("Keep Awake / Caffeine mode (prevent sleep)", cfg.keep_awake_enabled, HitAction::ToggleKeepAwake),
+                (
+                    "Show File / Edit / View / Window / Help menus",
+                    cfg.show_menubar_menus,
+                    HitAction::ToggleMbMenus,
+                ),
+                (
+                    "Show live CPU & RAM chip (CPU % · GB)",
+                    cfg.show_cpu_ram_in_menubar,
+                    HitAction::ToggleMbCpuRam,
+                ),
+                (
+                    "Show Wi-Fi icon",
+                    cfg.show_menubar_wifi,
+                    HitAction::ToggleMbWifi,
+                ),
+                (
+                    "Show Battery icon",
+                    cfg.show_menubar_battery,
+                    HitAction::ToggleMbBattery,
+                ),
+                (
+                    "Show Spotlight magnifying glass",
+                    cfg.show_menubar_spotlight,
+                    HitAction::ToggleMbSpotlight,
+                ),
+                (
+                    "Show Notifications Bell icon",
+                    cfg.show_menubar_bell,
+                    HitAction::ToggleMbBell,
+                ),
+                (
+                    "Use 24-hour clock format",
+                    cfg.clock_format_24h,
+                    HitAction::ToggleClock24h,
+                ),
+                (
+                    "Show seconds in clock",
+                    cfg.show_clock_seconds,
+                    HitAction::ToggleClockSeconds,
+                ),
+                (
+                    "Show date next to time",
+                    cfg.show_clock_date,
+                    HitAction::ToggleClockDate,
+                ),
+                (
+                    "Keep Awake / Caffeine mode (prevent sleep)",
+                    cfg.keep_awake_enabled,
+                    HitAction::ToggleKeepAwake,
+                ),
+                (
+                    "Focus Mode: hide Dock red count badges",
+                    cfg.focus_suppress_badges,
+                    HitAction::ToggleFocusBadges,
+                ),
             ];
             let rh = 33.0;
             fill_card(&ctx, rect(cx, y, cx + cw, y + rh * rows.len() as f32));
             let total_r = rows.len();
             for (idx, (lbl, val, act)) in rows.into_iter().enumerate() {
                 if let Some(fmt) = ctx.fmt_body {
-                    draw_text(&rt, lbl, rect(cx + 16.0, y, cx + cw - 72.0, y + rh), fmt, ctx.text_primary);
+                    draw_text(
+                        &rt,
+                        lbl,
+                        rect(cx + 16.0, y, cx + cw - 72.0, y + rh),
+                        fmt,
+                        ctx.text_primary,
+                    );
                 }
                 let sw = rect(cx + cw - 58.0, y + 5.5, cx + cw - 16.0, y + 27.5);
-                let tc = if val { ctx.accent } else if ctx.is_dark { col(0.32, 0.33, 0.37, 1.0) } else { col(0.80, 0.81, 0.84, 1.0) };
+                let tc = if val {
+                    ctx.accent
+                } else if ctx.is_dark {
+                    col(0.32, 0.33, 0.37, 1.0)
+                } else {
+                    col(0.80, 0.81, 0.84, 1.0)
+                };
                 fill_rr(&rt, sw, 11.0, tc);
                 let kx = if val { sw.right - 20.0 } else { sw.left + 2.0 };
-                fill_rr(&rt, rect(kx, sw.top + 2.0, kx + 18.0, sw.bottom - 2.0), 9.0, col(1.0, 1.0, 1.0, 1.0));
-                state.hits.push(HitRegion { rect: rect(cx, y, cx + cw, y + rh), action: act });
-                if idx + 1 < total_r { draw_divider(&ctx, cx + 16.0, cx + cw - 16.0, y + rh); }
+                fill_rr(
+                    &rt,
+                    rect(kx, sw.top + 2.0, kx + 18.0, sw.bottom - 2.0),
+                    9.0,
+                    col(1.0, 1.0, 1.0, 1.0),
+                );
+                state.hits.push(HitRegion {
+                    rect: rect(cx, y, cx + cw, y + rh),
+                    action: act,
+                });
+                if idx + 1 < total_r {
+                    draw_divider(&ctx, cx + 16.0, cx + cw - 16.0, y + rh);
+                }
                 y += rh;
             }
             y += 12.0;
             fill_card(&ctx, rect(cx, y, cx + cw, y + 48.0 * 2.0));
-            draw_slider_row(&ctx, &mut state.sliders, cx, y, cw, "Menu Bar Opacity", &format!("{:.0}%", cfg.menubar_opacity * 100.0), cfg.menubar_opacity, 0.35, 0.98, SliderId::MenuBarOpacity, true);
+            draw_slider_row(
+                &ctx,
+                &mut state.sliders,
+                cx,
+                y,
+                cw,
+                "Menu Bar Opacity",
+                &format!("{:.0}%", cfg.menubar_opacity * 100.0),
+                cfg.menubar_opacity,
+                0.35,
+                0.98,
+                SliderId::MenuBarOpacity,
+                true,
+            );
             y += 48.0;
-            draw_slider_row(&ctx, &mut state.sliders, cx, y, cw, "Focus Timer Default", &format!("{} min", cfg.focus_timer_minutes), cfg.focus_timer_minutes as f32, 5.0, 90.0, SliderId::FocusMinutes, false);
+            draw_slider_row(
+                &ctx,
+                &mut state.sliders,
+                cx,
+                y,
+                cw,
+                "Focus Timer Default",
+                &format!("{} min", cfg.focus_timer_minutes),
+                cfg.focus_timer_minutes as f32,
+                5.0,
+                90.0,
+                SliderId::FocusMinutes,
+                false,
+            );
         }
         Tab::Widget => {
-            draw_section_label(&ctx, "MACOS-STYLE DESKTOP WIDGET (DRAGGABLE ANYWHERE)", cx, &mut y, cw);
+            draw_section_label(
+                &ctx,
+                "MACOS-STYLE DESKTOP WIDGET (DRAGGABLE ANYWHERE)",
+                cx,
+                &mut y,
+                cw,
+            );
             fill_card(&ctx, rect(cx, y, cx + cw, y + 44.0 * 2.0 + 48.0 * 2.0));
-            draw_toggle_row(&ctx, &mut state.hits, cx, y, cw, "Show Desktop Widget on screen", cfg.show_desktop_widget, HitAction::ToggleWidget, true);
+            draw_toggle_row(
+                &ctx,
+                &mut state.hits,
+                cx,
+                y,
+                cw,
+                "Show Desktop Widget on screen",
+                cfg.show_desktop_widget,
+                HitAction::ToggleWidget,
+                true,
+            );
             y += 44.0;
-            draw_toggle_row(&ctx, &mut state.hits, cx, y, cw, "Keep widget floating Always on Top", cfg.widget_always_on_top, HitAction::ToggleWidgetOnTop, true);
+            draw_toggle_row(
+                &ctx,
+                &mut state.hits,
+                cx,
+                y,
+                cw,
+                "Keep widget floating Always on Top",
+                cfg.widget_always_on_top,
+                HitAction::ToggleWidgetOnTop,
+                true,
+            );
             y += 44.0;
             draw_segmented_row(
-                &ctx, &mut state.hits, cx, y, cw, "Widget Style",
+                &ctx,
+                &mut state.hits,
+                cx,
+                y,
+                cw,
+                "Widget Style",
                 &[
-                    ("Full", cfg.widget_style == WidgetStyle::Full, HitAction::SetWidgetStyle(WidgetStyle::Full)),
-                    ("Compact", cfg.widget_style == WidgetStyle::Compact, HitAction::SetWidgetStyle(WidgetStyle::Compact)),
-                    ("Minimal", cfg.widget_style == WidgetStyle::Minimal, HitAction::SetWidgetStyle(WidgetStyle::Minimal)),
+                    (
+                        "Full",
+                        cfg.widget_style == WidgetStyle::Full,
+                        HitAction::SetWidgetStyle(WidgetStyle::Full),
+                    ),
+                    (
+                        "Compact",
+                        cfg.widget_style == WidgetStyle::Compact,
+                        HitAction::SetWidgetStyle(WidgetStyle::Compact),
+                    ),
+                    (
+                        "Minimal",
+                        cfg.widget_style == WidgetStyle::Minimal,
+                        HitAction::SetWidgetStyle(WidgetStyle::Minimal),
+                    ),
                 ],
                 true,
             );
             y += 48.0;
-            draw_slider_row(&ctx, &mut state.sliders, cx, y, cw, "Widget Opacity", &format!("{:.0}%", cfg.widget_opacity * 100.0), cfg.widget_opacity, 0.35, 0.96, SliderId::WidgetOpacity, false);
+            draw_slider_row(
+                &ctx,
+                &mut state.sliders,
+                cx,
+                y,
+                cw,
+                "Widget Opacity",
+                &format!("{:.0}%", cfg.widget_opacity * 100.0),
+                cfg.widget_opacity,
+                0.35,
+                0.96,
+                SliderId::WidgetOpacity,
+                false,
+            );
             y += 62.0;
 
             fill_card(&ctx, rect(cx, y, cx + cw, y + 114.0));
@@ -1320,40 +2034,143 @@ unsafe fn paint_settings(hwnd: HWND, state: &mut SettingsState) {
             }
             let rst = rect(cx + 16.0, y + 68.0, cx + 210.0, y + 100.0);
             draw_small_btn(&ctx, rst, "Reset Widget Position", false);
-            state.hits.push(HitRegion { rect: rst, action: HitAction::ResetWidgetPos });
+            state.hits.push(HitRegion {
+                rect: rst,
+                action: HitAction::ResetWidgetPos,
+            });
         }
         Tab::Alerts => {
-            draw_section_label(&ctx, "AUTOMATIC MAC-STYLE NOTIFICATIONS", cx, &mut y, cw);
+            draw_section_label(
+                &ctx,
+                "NOTIFICATIONS & LOCAL CLIPBOARD HISTORY",
+                cx,
+                &mut y,
+                cw,
+            );
             let arows = [
-                ("Enable automatic notification banners", cfg.auto_notifications_enabled, HitAction::ToggleAutoNotifs),
-                ("Notify on Wi-Fi connect / switch / disconnect", cfg.notify_wifi, HitAction::ToggleNotifyWifi),
-                ("Notify on Battery charge / low / full", cfg.notify_battery, HitAction::ToggleNotifyBattery),
-                ("Notify on Audio mute / unmute", cfg.notify_audio, HitAction::ToggleNotifyAudio),
-                ("Notify on Monitor connect / disconnect", cfg.notify_displays, HitAction::ToggleNotifyDisplays),
-                ("Notify when Downloads finish", cfg.notify_downloads, HitAction::ToggleNotifyDownloads),
+                (
+                    "Enable automatic notification banners",
+                    cfg.auto_notifications_enabled,
+                    HitAction::ToggleAutoNotifs,
+                ),
+                (
+                    "Notify on Wi-Fi / Battery / Audio / Displays",
+                    cfg.notify_wifi
+                        && cfg.notify_battery
+                        && cfg.notify_audio
+                        && cfg.notify_displays,
+                    HitAction::ToggleNotifySystem,
+                ),
+                (
+                    "Notify when Downloads finish",
+                    cfg.notify_downloads,
+                    HitAction::ToggleNotifyDownloads,
+                ),
+                (
+                    "Enable local Clipboard History (alt+space → clip)",
+                    cfg.clipboard_history_enabled,
+                    HitAction::ToggleClipEnabled,
+                ),
+                (
+                    "Skip likely passwords / API keys in clipboard",
+                    cfg.clipboard_skip_sensitive,
+                    HitAction::ToggleClipSensitive,
+                ),
+                (
+                    "Auto-clear clipboard history on exit",
+                    cfg.clipboard_clear_on_exit,
+                    HitAction::ToggleClipClearExit,
+                ),
             ];
-            let rh = 34.0;
-            fill_card(&ctx, rect(cx, y, cx + cw, y + rh * arows.len() as f32 + 44.0));
+            let rh = 32.0;
+            fill_card(
+                &ctx,
+                rect(cx, y, cx + cw, y + rh * arows.len() as f32 + 44.0),
+            );
             for (lbl, val, act) in arows {
                 if let Some(fmt) = ctx.fmt_body {
-                    draw_text(&rt, lbl, rect(cx + 16.0, y, cx + cw - 72.0, y + rh), fmt, ctx.text_primary);
+                    draw_text(
+                        &rt,
+                        lbl,
+                        rect(cx + 16.0, y, cx + cw - 72.0, y + rh),
+                        fmt,
+                        ctx.text_primary,
+                    );
                 }
-                let sw = rect(cx + cw - 58.0, y + 6.0, cx + cw - 16.0, y + 28.0);
-                let tc = if val { ctx.accent } else if ctx.is_dark { col(0.32, 0.33, 0.37, 1.0) } else { col(0.80, 0.81, 0.84, 1.0) };
+                let sw = rect(cx + cw - 58.0, y + 5.0, cx + cw - 16.0, y + 27.0);
+                let tc = if val {
+                    ctx.accent
+                } else if ctx.is_dark {
+                    col(0.32, 0.33, 0.37, 1.0)
+                } else {
+                    col(0.80, 0.81, 0.84, 1.0)
+                };
                 fill_rr(&rt, sw, 11.0, tc);
                 let kx = if val { sw.right - 20.0 } else { sw.left + 2.0 };
-                fill_rr(&rt, rect(kx, sw.top + 2.0, kx + 18.0, sw.bottom - 2.0), 9.0, col(1.0, 1.0, 1.0, 1.0));
-                state.hits.push(HitRegion { rect: rect(cx, y, cx + cw, y + rh), action: act });
+                fill_rr(
+                    &rt,
+                    rect(kx, sw.top + 2.0, kx + 18.0, sw.bottom - 2.0),
+                    9.0,
+                    col(1.0, 1.0, 1.0, 1.0),
+                );
+                state.hits.push(HitRegion {
+                    rect: rect(cx, y, cx + cw, y + rh),
+                    action: act,
+                });
                 draw_divider(&ctx, cx + 16.0, cx + cw - 16.0, y + rh);
                 y += rh;
             }
-            draw_slider_row(&ctx, &mut state.sliders, cx, y, cw, "Banner Auto-Hide", &format!("{} s", cfg.notification_duration_secs), cfg.notification_duration_secs as f32, 2.0, 10.0, SliderId::NotifDuration, false);
-            y += 60.0;
+            draw_slider_row(
+                &ctx,
+                &mut state.sliders,
+                cx,
+                y,
+                cw,
+                "Banner Auto-Hide",
+                &format!("{} s", cfg.notification_duration_secs),
+                cfg.notification_duration_secs as f32,
+                2.0,
+                10.0,
+                SliderId::NotifDuration,
+                false,
+            );
+            y += 56.0;
 
-            draw_section_label(&ctx, "HOT CORNERS (MOVE MOUSE INTO SCREEN CORNER TO TRIGGER)", cx, &mut y, cw);
-            fill_card(&ctx, rect(cx, y, cx + cw, y + 40.0 + 44.0 * 4.0));
-            draw_toggle_row(&ctx, &mut state.hits, cx, y, cw, "Enable Screen Hot Corners", cfg.hot_corners_enabled, HitAction::ToggleHotCorners, true);
-            y += 40.0;
+            draw_section_label(
+                &ctx,
+                "HOT CORNERS (MOVE MOUSE INTO SCREEN CORNER TO TRIGGER)",
+                cx,
+                &mut y,
+                cw,
+            );
+            fill_card(&ctx, rect(cx, y, cx + cw, y + 36.0 + 44.0 + 38.0 * 4.0));
+            draw_toggle_row(
+                &ctx,
+                &mut state.hits,
+                cx,
+                y,
+                cw,
+                "Enable Screen Hot Corners",
+                cfg.hot_corners_enabled,
+                HitAction::ToggleHotCorners,
+                true,
+            );
+            y += 38.0;
+            draw_slider_row(
+                &ctx,
+                &mut state.sliders,
+                cx,
+                y,
+                cw,
+                "Corner Dwell Delay",
+                &format!("{} ms", cfg.hot_corner_delay_ms),
+                cfg.hot_corner_delay_ms as f32,
+                0.0,
+                1500.0,
+                SliderId::HotCornerDelay,
+                true,
+            );
+            y += 42.0;
             let corners = [
                 ("Top-Left Corner", cfg.hot_corner_tl, 0u8),
                 ("Top-Right Corner", cfg.hot_corner_tr, 1u8),
@@ -1362,30 +2179,91 @@ unsafe fn paint_settings(hwnd: HWND, state: &mut SettingsState) {
             ];
             for (ci, (lbl, act_val, id)) in corners.into_iter().enumerate() {
                 if let Some(fmt) = ctx.fmt_body {
-                    draw_text(&rt, lbl, rect(cx + 16.0, y, cx + cw - 170.0, y + 44.0), fmt, ctx.text_primary);
+                    draw_text(
+                        &rt,
+                        lbl,
+                        rect(cx + 16.0, y, cx + cw - 170.0, y + 38.0),
+                        fmt,
+                        ctx.text_primary,
+                    );
                 }
-                let br = rect(cx + cw - 154.0, y + 8.0, cx + cw - 16.0, y + 36.0);
+                let br = rect(cx + cw - 154.0, y + 5.0, cx + cw - 16.0, y + 33.0);
                 draw_small_btn(&ctx, br, &format!("{}  ↻", act_val.label()), false);
-                state.hits.push(HitRegion { rect: br, action: HitAction::CycleCorner(id) });
-                if ci < 3 { draw_divider(&ctx, cx + 16.0, cx + cw - 16.0, y + 44.0); }
-                y += 44.0;
+                state.hits.push(HitRegion {
+                    rect: br,
+                    action: HitAction::CycleCorner(id),
+                });
+                if ci < 3 {
+                    draw_divider(&ctx, cx + 16.0, cx + cw - 16.0, y + 38.0);
+                }
+                y += 38.0;
             }
         }
         Tab::Taskbar => {
             draw_section_label(&ctx, "AUTO-HIDE & FULL-SCREEN", cx, &mut y, cw);
             fill_card(&ctx, rect(cx, y, cx + cw, y + 132.0));
-            draw_toggle_row(&ctx, &mut state.hits, cx, y, cw, "Automatically hide and show the Dock", cfg.auto_hide, HitAction::ToggleAutoHide, true);
+            draw_toggle_row(
+                &ctx,
+                &mut state.hits,
+                cx,
+                y,
+                cw,
+                "Automatically hide and show the Dock",
+                cfg.auto_hide,
+                HitAction::ToggleAutoHide,
+                true,
+            );
             y += 44.0;
-            draw_toggle_row(&ctx, &mut state.hits, cx, y, cw, "Smart auto-hide in full-screen apps, videos & games", cfg.smart_fullscreen_hide, HitAction::ToggleSmartFullscreen, true);
+            draw_toggle_row(
+                &ctx,
+                &mut state.hits,
+                cx,
+                y,
+                cw,
+                "Smart auto-hide in full-screen apps, videos & games",
+                cfg.smart_fullscreen_hide,
+                HitAction::ToggleSmartFullscreen,
+                true,
+            );
             y += 44.0;
-            draw_toggle_row(&ctx, &mut state.hits, cx, y, cw, "Show Wi-Fi, Volume, Battery & Clock pill in Mode B", cfg.show_status_tray, HitAction::ToggleStatusTray, false);
+            draw_toggle_row(
+                &ctx,
+                &mut state.hits,
+                cx,
+                y,
+                cw,
+                "Show Wi-Fi, Volume, Battery & Clock pill in Mode B",
+                cfg.show_status_tray,
+                HitAction::ToggleStatusTray,
+                false,
+            );
             y += 60.0;
 
             draw_section_label(&ctx, "WINDOWS 11 TASKBAR INTEGRATION", cx, &mut y, cw);
             fill_card(&ctx, rect(cx, y, cx + cw, y + 104.0));
-            draw_radio_row(&ctx, &mut state.hits, cx, y, cw, "Mode A — Keep native Windows taskbar visible (Recommended)", cfg.taskbar_mode == TaskbarMode::Coexist, HitAction::SetTaskbarMode(TaskbarMode::Coexist), true);
+            draw_radio_row(
+                &ctx,
+                &mut state.hits,
+                cx,
+                y,
+                cw,
+                "Mode A — Keep native Windows taskbar visible (Recommended)",
+                cfg.taskbar_mode == TaskbarMode::Coexist,
+                HitAction::SetTaskbarMode(TaskbarMode::Coexist),
+                true,
+            );
             y += 52.0;
-            draw_radio_row(&ctx, &mut state.hits, cx, y, cw, "Mode B — Hide native Windows taskbar (Reversible)", cfg.taskbar_mode == TaskbarMode::HideNative, HitAction::SetTaskbarMode(TaskbarMode::HideNative), false);
+            draw_radio_row(
+                &ctx,
+                &mut state.hits,
+                cx,
+                y,
+                cw,
+                "Mode B — Hide native Windows taskbar (Reversible)",
+                cfg.taskbar_mode == TaskbarMode::HideNative,
+                HitAction::SetTaskbarMode(TaskbarMode::HideNative),
+                false,
+            );
             y += 68.0;
 
             draw_section_label(&ctx, "IMMEDIATE RECOVERY", cx, &mut y, cw);
@@ -1402,7 +2280,13 @@ unsafe fn paint_settings(hwnd: HWND, state: &mut SettingsState) {
             let btn_r = rect(cx + 16.0, y + 48.0, cx + 240.0, y + 80.0);
             fill_rr(&rt, btn_r, 8.0, col(0.18, 0.62, 0.36, 1.0));
             if let Some(fmt) = ctx.fmt_center {
-                draw_text(&rt, "Restore Windows Taskbar Now", btn_r, fmt, col(1.0, 1.0, 1.0, 1.0));
+                draw_text(
+                    &rt,
+                    "Restore Windows Taskbar Now",
+                    btn_r,
+                    fmt,
+                    col(1.0, 1.0, 1.0, 1.0),
+                );
             }
             state.hits.push(HitRegion {
                 rect: btn_r,
@@ -1410,7 +2294,13 @@ unsafe fn paint_settings(hwnd: HWND, state: &mut SettingsState) {
             });
         }
         Tab::Pinned => {
-            draw_section_label(&ctx, "PINNED APPS (SCROLL TO SEE ALL • DRAG & DROP ON DOCK)", cx, &mut y, cw);
+            draw_section_label(
+                &ctx,
+                "PINNED APPS (SCROLL TO SEE ALL • DRAG & DROP ON DOCK)",
+                cx,
+                &mut y,
+                cw,
+            );
             let max_show = 7usize;
             let total = cfg.pinned_apps.len();
             let max_scroll = total.saturating_sub(max_show);
@@ -1421,14 +2311,32 @@ unsafe fn paint_settings(hwnd: HWND, state: &mut SettingsState) {
             fill_card(&ctx, rect(cx, y, cx + cw, y + card_h));
             if cfg.pinned_apps.is_empty() {
                 if let Some(fmt) = ctx.fmt_body {
-                    draw_text(&rt, "No pinned apps yet. Click 'Add Application...' below.", rect(cx + 16.0, y, cx + cw - 16.0, y + 44.0), fmt, text_muted);
+                    draw_text(
+                        &rt,
+                        "No pinned apps yet. Click 'Add Application...' below.",
+                        rect(cx + 16.0, y, cx + cw - 16.0, y + 44.0),
+                        fmt,
+                        text_muted,
+                    );
                 }
                 y += 44.0;
             } else {
-                for (row_idx, app) in cfg.pinned_apps.iter().skip(start).take(max_show).enumerate() {
+                for (row_idx, app) in cfg
+                    .pinned_apps
+                    .iter()
+                    .skip(start)
+                    .take(max_show)
+                    .enumerate()
+                {
                     let i = start + row_idx;
                     if let Some(fmt) = ctx.fmt_body {
-                        draw_text(&rt, &format!("{}. {}", i + 1, app.name), rect(cx + 16.0, y, cx + cw - 170.0, y + 44.0), fmt, text_primary);
+                        draw_text(
+                            &rt,
+                            &format!("{}. {}", i + 1, app.name),
+                            rect(cx + 16.0, y, cx + cw - 170.0, y + 44.0),
+                            fmt,
+                            text_primary,
+                        );
                     }
                     let up_r = rect(cx + cw - 148.0, y + 9.0, cx + cw - 116.0, y + 35.0);
                     let dn_r = rect(cx + cw - 110.0, y + 9.0, cx + cw - 78.0, y + 35.0);
@@ -1436,9 +2344,18 @@ unsafe fn paint_settings(hwnd: HWND, state: &mut SettingsState) {
                     draw_small_btn(&ctx, up_r, "▲", false);
                     draw_small_btn(&ctx, dn_r, "▼", false);
                     draw_small_btn(&ctx, rm_r, "Unpin", true);
-                    state.hits.push(HitRegion { rect: up_r, action: HitAction::MovePinUp(i) });
-                    state.hits.push(HitRegion { rect: dn_r, action: HitAction::MovePinDown(i) });
-                    state.hits.push(HitRegion { rect: rm_r, action: HitAction::RemovePin(i) });
+                    state.hits.push(HitRegion {
+                        rect: up_r,
+                        action: HitAction::MovePinUp(i),
+                    });
+                    state.hits.push(HitRegion {
+                        rect: dn_r,
+                        action: HitAction::MovePinDown(i),
+                    });
+                    state.hits.push(HitRegion {
+                        rect: rm_r,
+                        action: HitAction::RemovePin(i),
+                    });
                     if row_idx + 1 < count {
                         draw_divider(&ctx, cx + 14.0, cx + cw - 14.0, y + 44.0);
                     }
@@ -1449,27 +2366,58 @@ unsafe fn paint_settings(hwnd: HWND, state: &mut SettingsState) {
             let add_r = rect(cx, y, cx + 178.0, y + 34.0);
             fill_rr(&rt, add_r, 8.0, accent);
             if let Some(fmt) = ctx.fmt_center {
-                draw_text(&rt, "Add Application...", add_r, fmt, col(1.0, 1.0, 1.0, 1.0));
+                draw_text(
+                    &rt,
+                    "Add Application...",
+                    add_r,
+                    fmt,
+                    col(1.0, 1.0, 1.0, 1.0),
+                );
             }
-            state.hits.push(HitRegion { rect: add_r, action: HitAction::AddPinDialog });
+            state.hits.push(HitRegion {
+                rect: add_r,
+                action: HitAction::AddPinDialog,
+            });
             if total > max_show {
                 let sc_up = rect(cx + cw - 112.0, y, cx + cw - 62.0, y + 34.0);
                 let sc_dn = rect(cx + cw - 54.0, y, cx + cw - 4.0, y + 34.0);
                 draw_small_btn(&ctx, sc_up, "Prev", false);
                 draw_small_btn(&ctx, sc_dn, "Next", false);
-                state.hits.push(HitRegion { rect: sc_up, action: HitAction::PinScrollUp });
-                state.hits.push(HitRegion { rect: sc_dn, action: HitAction::PinScrollDown });
+                state.hits.push(HitRegion {
+                    rect: sc_up,
+                    action: HitAction::PinScrollUp,
+                });
+                state.hits.push(HitRegion {
+                    rect: sc_dn,
+                    action: HitAction::PinScrollDown,
+                });
                 if let Some(fmt) = ctx.fmt_small {
-                    draw_text(&rt, &format!("{}-{} of {}", start + 1, start + count, total), rect(cx + 190.0, y, cx + cw - 120.0, y + 34.0), fmt, text_muted);
+                    draw_text(
+                        &rt,
+                        &format!("{}-{} of {}", start + 1, start + count, total),
+                        rect(cx + 190.0, y, cx + cw - 120.0, y + 34.0),
+                        fmt,
+                        text_muted,
+                    );
                 }
             }
         }
         Tab::Displays => {
-            draw_section_label(&ctx, "MONITOR PLACEMENT (PER-MONITOR DPI AWARE)", cx, &mut y, cw);
+            draw_section_label(
+                &ctx,
+                "MONITOR PLACEMENT (PER-MONITOR DPI AWARE)",
+                cx,
+                &mut y,
+                cw,
+            );
             let rows = 2 + state.monitors.len();
             fill_card(&ctx, rect(cx, y, cx + cw, y + rows as f32 * 48.0));
             draw_radio_row(
-                &ctx, &mut state.hits, cx, y, cw,
+                &ctx,
+                &mut state.hits,
+                cx,
+                y,
+                cw,
                 "All Monitors (Mirror Dock on all; Menu Bar on Primary only)",
                 matches!(cfg.monitor, MonitorTarget::All),
                 HitAction::SetMonitor(MonitorTarget::All),
@@ -1477,7 +2425,11 @@ unsafe fn paint_settings(hwnd: HWND, state: &mut SettingsState) {
             );
             y += 48.0;
             draw_radio_row(
-                &ctx, &mut state.hits, cx, y, cw,
+                &ctx,
+                &mut state.hits,
+                cx,
+                y,
+                cw,
                 "Primary Display Only",
                 matches!(cfg.monitor, MonitorTarget::Primary),
                 HitAction::SetMonitor(MonitorTarget::Primary),
@@ -1495,8 +2447,16 @@ unsafe fn paint_settings(hwnd: HWND, state: &mut SettingsState) {
                 );
                 let sel = matches!(&cfg.monitor, MonitorTarget::Device { name } if name.eq_ignore_ascii_case(&m.device_name));
                 draw_radio_row(
-                    &ctx, &mut state.hits, cx, y, cw, &label, sel,
-                    HitAction::SetMonitor(MonitorTarget::Device { name: m.device_name.clone() }),
+                    &ctx,
+                    &mut state.hits,
+                    cx,
+                    y,
+                    cw,
+                    &label,
+                    sel,
+                    HitAction::SetMonitor(MonitorTarget::Device {
+                        name: m.device_name.clone(),
+                    }),
                     i + 1 < state.monitors.len(),
                 );
                 y += 48.0;
@@ -1505,7 +2465,11 @@ unsafe fn paint_settings(hwnd: HWND, state: &mut SettingsState) {
             draw_section_label(&ctx, "SECONDARY MONITOR BEHAVIOR", cx, &mut y, cw);
             fill_card(&ctx, rect(cx, y, cx + cw, y + 44.0));
             draw_toggle_row(
-                &ctx, &mut state.hits, cx, y, cw,
+                &ctx,
+                &mut state.hits,
+                cx,
+                y,
+                cw,
                 "On secondary displays, only show apps open on that monitor",
                 cfg.secondary_monitor_filter,
                 HitAction::ToggleSecondaryFilter,
@@ -1516,16 +2480,50 @@ unsafe fn paint_settings(hwnd: HWND, state: &mut SettingsState) {
             draw_section_label(&ctx, "MACDOCK FOR WINDOWS 11", cx, &mut y, cw);
             fill_card(&ctx, rect(cx, y, cx + cw, y + 150.0));
             if let Some(fmt) = ctx.fmt_body {
-                draw_text(&rt, "MacDock v3.0.1 (Native Rust + Direct2D + Win32 API)", rect(cx + 16.0, y + 10.0, cx + cw - 16.0, y + 34.0), fmt, text_primary);
+                draw_text(
+                    &rt,
+                    "MacDock v4.0.0 (Native Rust + Direct2D + Win32 API)",
+                    rect(cx + 16.0, y + 10.0, cx + cw - 16.0, y + 34.0),
+                    fmt,
+                    text_primary,
+                );
             }
             if let Some(fmt) = ctx.fmt_small {
-                let startup_status = if startup_manager::is_startup_enabled() { "Enabled" } else { "Disabled" };
-                let mem_mb = current_process_working_set_mb();
-                draw_text(&rt, &format!("MacDock RAM: {:.1} MB  |  Auto-start: {}  |  Keep Awake: {}", mem_mb, startup_status, if cfg.keep_awake_enabled { "ON" } else { "OFF" }), rect(cx + 16.0, y + 36.0, cx + cw - 16.0, y + 58.0), fmt, text_muted);
+                let startup_status = if startup_manager::is_startup_enabled() {
+                    "Enabled"
+                } else {
+                    "Disabled"
+                };
+                let mem_mb = crate::windows::system_status::current_process_working_set_mb();
+                let disk_info = crate::services::system_info::format_disk_summary(
+                    crate::services::system_info::query_primary_disk(),
+                );
+                draw_text(
+                    &rt,
+                    &format!(
+                        "RAM: {:.1} MB  |  {}  |  Auto-start: {}",
+                        mem_mb, disk_info, startup_status
+                    ),
+                    rect(cx + 16.0, y + 36.0, cx + cw - 16.0, y + 58.0),
+                    fmt,
+                    text_muted,
+                );
                 draw_text(&rt, "Hotkeys: Alt+Space Spotlight · Ctrl+Alt+W Mission Control · Ctrl+Alt+S Quick Notes", rect(cx + 16.0, y + 58.0, cx + cw - 16.0, y + 80.0), fmt, text_muted);
                 draw_text(&rt, "Ctrl+Alt+←/→/C/N Tile/Center/Move · Ctrl+Alt+K Awake · Ctrl+Alt+F Focus · Ctrl+Alt+R Restore", rect(cx + 16.0, y + 80.0, cx + cw - 16.0, y + 102.0), fmt, text_muted);
-                draw_text(&rt, &format!("Config: {}", configuration::config_path().display()), rect(cx + 16.0, y + 102.0, cx + cw - 16.0, y + 124.0), fmt, text_muted);
-                draw_text(&rt, &format!("Logs:   {}", logging::log_directory().display()), rect(cx + 16.0, y + 124.0, cx + cw - 16.0, y + 146.0), fmt, text_muted);
+                draw_text(
+                    &rt,
+                    &format!("Config: {}", configuration::config_path().display()),
+                    rect(cx + 16.0, y + 102.0, cx + cw - 16.0, y + 124.0),
+                    fmt,
+                    text_muted,
+                );
+                draw_text(
+                    &rt,
+                    &format!("Logs:   {}", logging::log_directory().display()),
+                    rect(cx + 16.0, y + 124.0, cx + cw - 16.0, y + 146.0),
+                    fmt,
+                    text_muted,
+                );
             }
             y += 166.0;
 
@@ -1533,13 +2531,27 @@ unsafe fn paint_settings(hwnd: HWND, state: &mut SettingsState) {
             let gap = 10.0;
             let b_trim = rect(cx, y, cx + bw, y + 34.0);
             let b_exp = rect(cx + bw + gap, y, cx + bw * 2.0 + gap, y + 34.0);
-            let b_imp = rect(cx + (bw + gap) * 2.0, y, cx + bw * 3.0 + gap * 2.0, y + 34.0);
+            let b_imp = rect(
+                cx + (bw + gap) * 2.0,
+                y,
+                cx + bw * 3.0 + gap * 2.0,
+                y + 34.0,
+            );
             draw_small_btn(&ctx, b_trim, "Trim RAM Now", false);
             draw_small_btn(&ctx, b_exp, "Export Config", false);
             draw_small_btn(&ctx, b_imp, "Import Config", false);
-            state.hits.push(HitRegion { rect: b_trim, action: HitAction::TrimRamNow });
-            state.hits.push(HitRegion { rect: b_exp, action: HitAction::ExportConfig });
-            state.hits.push(HitRegion { rect: b_imp, action: HitAction::ImportConfig });
+            state.hits.push(HitRegion {
+                rect: b_trim,
+                action: HitAction::TrimRamNow,
+            });
+            state.hits.push(HitRegion {
+                rect: b_exp,
+                action: HitAction::ExportConfig,
+            });
+            state.hits.push(HitRegion {
+                rect: b_imp,
+                action: HitAction::ImportConfig,
+            });
             y += 44.0;
 
             let b1 = rect(cx, y, cx + 150.0, y + 34.0);
@@ -1548,9 +2560,18 @@ unsafe fn paint_settings(hwnd: HWND, state: &mut SettingsState) {
             draw_small_btn(&ctx, b1, "Open Config Folder", false);
             draw_small_btn(&ctx, b2, "Open Logs Folder", false);
             draw_small_btn(&ctx, b3, "Restore Defaults", true);
-            state.hits.push(HitRegion { rect: b1, action: HitAction::OpenConfigFolder });
-            state.hits.push(HitRegion { rect: b2, action: HitAction::OpenLogsFolder });
-            state.hits.push(HitRegion { rect: b3, action: HitAction::RestoreDefaults });
+            state.hits.push(HitRegion {
+                rect: b1,
+                action: HitAction::OpenConfigFolder,
+            });
+            state.hits.push(HitRegion {
+                rect: b2,
+                action: HitAction::OpenLogsFolder,
+            });
+            state.hits.push(HitRegion {
+                rect: b3,
+                action: HitAction::RestoreDefaults,
+            });
         }
     }
 
@@ -1574,7 +2595,13 @@ struct PaintCtx<'a> {
 
 unsafe fn draw_section_label(ctx: &PaintCtx, label: &str, x: f32, y: &mut f32, w: f32) {
     if let Some(fmt) = ctx.fmt_sec {
-        draw_text(ctx.rt, label, rect(x + 4.0, *y, x + w, *y + 20.0), fmt, ctx.text_muted);
+        draw_text(
+            ctx.rt,
+            label,
+            rect(x + 4.0, *y, x + w, *y + 20.0),
+            fmt,
+            ctx.text_muted,
+        );
     }
     *y += 24.0;
 }
@@ -1586,7 +2613,13 @@ unsafe fn fill_card(ctx: &PaintCtx, r: D2D_RECT_F) {
 
 unsafe fn draw_divider(ctx: &PaintCtx, x0: f32, x1: f32, y: f32) {
     if let Ok(b) = ctx.rt.CreateSolidColorBrush(&ctx.border_col, None) {
-        ctx.rt.DrawLine(D2D_POINT_2F { x: x0, y }, D2D_POINT_2F { x: x1, y }, &b, 1.0, None);
+        ctx.rt.DrawLine(
+            D2D_POINT_2F { x: x0, y },
+            D2D_POINT_2F { x: x1, y },
+            &b,
+            1.0,
+            None,
+        );
     }
 }
 
@@ -1603,7 +2636,13 @@ unsafe fn draw_toggle_row(
     divider: bool,
 ) {
     if let Some(fmt) = ctx.fmt_body {
-        draw_text(ctx.rt, label, rect(x + 16.0, y, x + w - 72.0, y + 44.0), fmt, ctx.text_primary);
+        draw_text(
+            ctx.rt,
+            label,
+            rect(x + 16.0, y, x + w - 72.0, y + 44.0),
+            fmt,
+            ctx.text_primary,
+        );
     }
     let sw = rect(x + w - 58.0, y + 10.5, x + w - 16.0, y + 33.5);
     let track_col = if on {
@@ -1615,7 +2654,12 @@ unsafe fn draw_toggle_row(
     };
     fill_rr(ctx.rt, sw, 11.5, track_col);
     let knob_x = if on { sw.right - 20.5 } else { sw.left + 2.5 };
-    fill_rr(ctx.rt, rect(knob_x, sw.top + 2.5, knob_x + 18.0, sw.bottom - 2.5), 9.0, col(1.0, 1.0, 1.0, 1.0));
+    fill_rr(
+        ctx.rt,
+        rect(knob_x, sw.top + 2.5, knob_x + 18.0, sw.bottom - 2.5),
+        9.0,
+        col(1.0, 1.0, 1.0, 1.0),
+    );
     hits.push(HitRegion {
         rect: rect(x, y, x + w, y + 44.0),
         action,
@@ -1640,12 +2684,29 @@ unsafe fn draw_radio_row(
     let cx = x + 26.0;
     let cy = y + 24.0;
     let outer = rect(cx - 8.5, cy - 8.5, cx + 8.5, cy + 8.5);
-    stroke_rr(ctx.rt, outer, 8.5, if selected { ctx.accent } else { ctx.text_muted }, 1.6);
+    stroke_rr(
+        ctx.rt,
+        outer,
+        8.5,
+        if selected { ctx.accent } else { ctx.text_muted },
+        1.6,
+    );
     if selected {
-        fill_rr(ctx.rt, rect(cx - 4.5, cy - 4.5, cx + 4.5, cy + 4.5), 4.5, ctx.accent);
+        fill_rr(
+            ctx.rt,
+            rect(cx - 4.5, cy - 4.5, cx + 4.5, cy + 4.5),
+            4.5,
+            ctx.accent,
+        );
     }
     if let Some(fmt) = ctx.fmt_body {
-        draw_text(ctx.rt, label, rect(x + 44.0, y, x + w - 16.0, y + 48.0), fmt, ctx.text_primary);
+        draw_text(
+            ctx.rt,
+            label,
+            rect(x + 44.0, y, x + w - 16.0, y + 48.0),
+            fmt,
+            ctx.text_primary,
+        );
     }
     hits.push(HitRegion {
         rect: rect(x, y, x + w, y + 48.0),
@@ -1668,24 +2729,52 @@ unsafe fn draw_segmented_row(
     divider: bool,
 ) {
     if let Some(fmt) = ctx.fmt_body {
-        draw_text(ctx.rt, label, rect(x + 16.0, y, x + 170.0, y + 48.0), fmt, ctx.text_primary);
+        draw_text(
+            ctx.rt,
+            label,
+            rect(x + 16.0, y, x + 170.0, y + 48.0),
+            fmt,
+            ctx.text_primary,
+        );
     }
     let seg_w = 240.0;
     let sx0 = x + w - seg_w - 16.0;
     let sr = rect(sx0, y + 9.5, sx0 + seg_w, y + 38.5);
-    let tray = if ctx.is_dark { col(0.24, 0.25, 0.28, 1.0) } else { col(0.92, 0.92, 0.94, 1.0) };
+    let tray = if ctx.is_dark {
+        col(0.24, 0.25, 0.28, 1.0)
+    } else {
+        col(0.92, 0.92, 0.94, 1.0)
+    };
     fill_rr(ctx.rt, sr, 7.5, tray);
 
     let each_w = seg_w / options.len().max(1) as f32;
     for (i, (opt_label, selected, act)) in options.iter().enumerate() {
-        let r = rect(sx0 + i as f32 * each_w + 2.0, sr.top + 2.0, sx0 + (i + 1) as f32 * each_w - 2.0, sr.bottom - 2.0);
+        let r = rect(
+            sx0 + i as f32 * each_w + 2.0,
+            sr.top + 2.0,
+            sx0 + (i + 1) as f32 * each_w - 2.0,
+            sr.bottom - 2.0,
+        );
         if *selected {
             fill_rr(ctx.rt, r, 6.0, ctx.accent);
         }
         if let Some(fmt) = ctx.fmt_center {
-            draw_text(ctx.rt, opt_label, r, fmt, if *selected { col(1.0, 1.0, 1.0, 1.0) } else { ctx.text_primary });
+            draw_text(
+                ctx.rt,
+                opt_label,
+                r,
+                fmt,
+                if *selected {
+                    col(1.0, 1.0, 1.0, 1.0)
+                } else {
+                    ctx.text_primary
+                },
+            );
         }
-        hits.push(HitRegion { rect: r, action: act.clone() });
+        hits.push(HitRegion {
+            rect: r,
+            action: act.clone(),
+        });
     }
     if divider {
         draw_divider(ctx, x + 16.0, x + w - 16.0, y + 48.0);
@@ -1708,23 +2797,55 @@ unsafe fn draw_slider_row(
     divider: bool,
 ) {
     if let Some(fmt) = ctx.fmt_body {
-        draw_text(ctx.rt, label, rect(x + 16.0, y, x + 190.0, y + 48.0), fmt, ctx.text_primary);
+        draw_text(
+            ctx.rt,
+            label,
+            rect(x + 16.0, y, x + 190.0, y + 48.0),
+            fmt,
+            ctx.text_primary,
+        );
     }
     let track_l = x + w - 246.0;
     let track_r = x + w - 76.0;
     let cy = y + 24.0;
     let track_rect = rect(track_l, cy - 2.5, track_r, cy + 2.5);
-    let track_bg = if ctx.is_dark { col(0.32, 0.33, 0.38, 1.0) } else { col(0.84, 0.85, 0.88, 1.0) };
+    let track_bg = if ctx.is_dark {
+        col(0.32, 0.33, 0.38, 1.0)
+    } else {
+        col(0.84, 0.85, 0.88, 1.0)
+    };
     fill_rr(ctx.rt, track_rect, 2.5, track_bg);
 
     let frac = ((value - min) / (max - min).max(0.001)).clamp(0.0, 1.0);
     let knob_x = track_l + frac * (track_r - track_l);
-    fill_rr(ctx.rt, rect(track_l, cy - 2.5, knob_x, cy + 2.5), 2.5, ctx.accent);
-    fill_rr(ctx.rt, rect(knob_x - 8.5, cy - 8.5, knob_x + 8.5, cy + 8.5), 8.5, col(1.0, 1.0, 1.0, 1.0));
-    stroke_rr(ctx.rt, rect(knob_x - 8.5, cy - 8.5, knob_x + 8.5, cy + 8.5), 8.5, col(0.0, 0.0, 0.0, 0.22), 1.0);
+    fill_rr(
+        ctx.rt,
+        rect(track_l, cy - 2.5, knob_x, cy + 2.5),
+        2.5,
+        ctx.accent,
+    );
+    fill_rr(
+        ctx.rt,
+        rect(knob_x - 8.5, cy - 8.5, knob_x + 8.5, cy + 8.5),
+        8.5,
+        col(1.0, 1.0, 1.0, 1.0),
+    );
+    stroke_rr(
+        ctx.rt,
+        rect(knob_x - 8.5, cy - 8.5, knob_x + 8.5, cy + 8.5),
+        8.5,
+        col(0.0, 0.0, 0.0, 0.22),
+        1.0,
+    );
 
     if let Some(fmt) = ctx.fmt_right {
-        draw_text(ctx.rt, value_text, rect(x + w - 68.0, y, x + w - 16.0, y + 48.0), fmt, ctx.text_muted);
+        draw_text(
+            ctx.rt,
+            value_text,
+            rect(x + w - 68.0, y, x + w - 16.0, y + 48.0),
+            fmt,
+            ctx.text_muted,
+        );
     }
 
     sliders.push(SliderRegion {
@@ -1748,69 +2869,78 @@ unsafe fn draw_small_btn(ctx: &PaintCtx, r: D2D_RECT_F, label: &str, danger: boo
     };
     fill_rr(ctx.rt, r, 6.5, bg);
     if let Some(fmt) = ctx.fmt_center {
-        let fg = if danger { col(1.0, 1.0, 1.0, 1.0) } else { ctx.text_primary };
+        let fg = if danger {
+            col(1.0, 1.0, 1.0, 1.0)
+        } else {
+            ctx.text_primary
+        };
         draw_text(ctx.rt, label, r, fmt, fg);
     }
 }
 
 unsafe fn fill_rr(rt: &ID2D1HwndRenderTarget, r: D2D_RECT_F, radius: f32, c: D2D1_COLOR_F) {
     if let Ok(b) = rt.CreateSolidColorBrush(&c, None) {
-        rt.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: r, radiusX: radius, radiusY: radius }, &b);
+        rt.FillRoundedRectangle(
+            &D2D1_ROUNDED_RECT {
+                rect: r,
+                radiusX: radius,
+                radiusY: radius,
+            },
+            &b,
+        );
     }
 }
 
-unsafe fn stroke_rr(rt: &ID2D1HwndRenderTarget, r: D2D_RECT_F, radius: f32, c: D2D1_COLOR_F, width: f32) {
+unsafe fn stroke_rr(
+    rt: &ID2D1HwndRenderTarget,
+    r: D2D_RECT_F,
+    radius: f32,
+    c: D2D1_COLOR_F,
+    width: f32,
+) {
     if let Ok(b) = rt.CreateSolidColorBrush(&c, None) {
-        rt.DrawRoundedRectangle(&D2D1_ROUNDED_RECT { rect: r, radiusX: radius, radiusY: radius }, &b, width, None);
+        rt.DrawRoundedRectangle(
+            &D2D1_ROUNDED_RECT {
+                rect: r,
+                radiusX: radius,
+                radiusY: radius,
+            },
+            &b,
+            width,
+            None,
+        );
     }
 }
 
-unsafe fn draw_text(rt: &ID2D1HwndRenderTarget, text: &str, r: D2D_RECT_F, fmt: &IDWriteTextFormat, c: D2D1_COLOR_F) {
+unsafe fn draw_text(
+    rt: &ID2D1HwndRenderTarget,
+    text: &str,
+    r: D2D_RECT_F,
+    fmt: &IDWriteTextFormat,
+    c: D2D1_COLOR_F,
+) {
     let wide: Vec<u16> = text.encode_utf16().collect();
     if let Ok(b) = rt.CreateSolidColorBrush(&c, None) {
-        rt.DrawText(&wide, fmt, &r, &b, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
+        rt.DrawText(
+            &wide,
+            fmt,
+            &r,
+            &b,
+            D2D1_DRAW_TEXT_OPTIONS_CLIP,
+            DWRITE_MEASURING_MODE_NATURAL,
+        );
     }
 }
 
 fn rect(left: f32, top: f32, right: f32, bottom: f32) -> D2D_RECT_F {
-    D2D_RECT_F { left, top, right, bottom }
+    D2D_RECT_F {
+        left,
+        top,
+        right,
+        bottom,
+    }
 }
 
 fn col(r: f32, g: f32, b: f32, a: f32) -> D2D1_COLOR_F {
     D2D1_COLOR_F { r, g, b, a }
-}
-
-/// Queries the current process working set memory in megabytes using `GetProcessMemoryInfo` via Win32.
-fn current_process_working_set_mb() -> f64 {
-    #[repr(C)]
-    #[allow(non_snake_case)]
-    struct PROCESS_MEMORY_COUNTERS {
-        cb: u32,
-        PageFaultCount: u32,
-        PeakWorkingSetSize: usize,
-        WorkingSetSize: usize,
-        QuotaPeakPagedPoolUsage: usize,
-        QuotaPagedPoolUsage: usize,
-        QuotaPeakNonPagedPoolUsage: usize,
-        QuotaNonPagedPoolUsage: usize,
-        PagefileUsage: usize,
-        PeakPagefileUsage: usize,
-    }
-    extern "system" {
-        fn K32GetProcessMemoryInfo(
-            process: *mut core::ffi::c_void,
-            ppsmemcounters: *mut PROCESS_MEMORY_COUNTERS,
-            cb: u32,
-        ) -> i32;
-    }
-    unsafe {
-        let mut pmc = std::mem::zeroed::<PROCESS_MEMORY_COUNTERS>();
-        pmc.cb = size_of::<PROCESS_MEMORY_COUNTERS>() as u32;
-        let hproc = windows::Win32::System::Threading::GetCurrentProcess();
-        if K32GetProcessMemoryInfo(hproc.0, &mut pmc, pmc.cb) != 0 {
-            pmc.WorkingSetSize as f64 / (1024.0 * 1024.0)
-        } else {
-            0.0
-        }
-    }
 }

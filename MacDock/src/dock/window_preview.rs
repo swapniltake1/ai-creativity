@@ -4,8 +4,8 @@ use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, RECT, SIZE, WP
 use windows::Win32::Graphics::Dwm::{
     DwmQueryThumbnailSourceSize, DwmRegisterThumbnail, DwmSetWindowAttribute,
     DwmUnregisterThumbnail, DwmUpdateThumbnailProperties, DWMWA_USE_IMMERSIVE_DARK_MODE,
-    DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DWM_THUMBNAIL_PROPERTIES,
-    DWM_TNP_OPACITY, DWM_TNP_RECTDESTINATION, DWM_TNP_SOURCECLIENTAREAONLY, DWM_TNP_VISIBLE,
+    DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DWM_THUMBNAIL_PROPERTIES, DWM_TNP_OPACITY,
+    DWM_TNP_RECTDESTINATION, DWM_TNP_SOURCECLIENTAREAONLY, DWM_TNP_VISIBLE,
 };
 use windows::Win32::Graphics::Gdi::{
     BeginPaint, CreateFontW, CreatePen, CreateSolidBrush, DeleteObject, DrawTextW, EndPaint,
@@ -16,11 +16,10 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Controls::WM_MOUSELEAVE;
 use windows::Win32::UI::Input::KeyboardAndMouse::{TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, GetWindowLongPtrW, LoadCursorW,
-    PostMessageW, RegisterClassW, SetWindowLongPtrW, SetWindowPos, ShowWindow, GWLP_USERDATA,
-    HWND_TOPMOST, IDC_ARROW, SWP_NOACTIVATE, SW_HIDE, SW_SHOWNA, WM_CLOSE, WM_LBUTTONUP,
-    WM_MOUSEMOVE, WM_PAINT, WNDCLASSW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
-    WS_POPUP,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, GetWindowLongPtrW, LoadCursorW, PostMessageW,
+    RegisterClassW, SetWindowLongPtrW, SetWindowPos, ShowWindow, GWLP_USERDATA, HWND_TOPMOST,
+    IDC_ARROW, SWP_NOACTIVATE, SW_HIDE, SW_SHOWNA, WM_CLOSE, WM_LBUTTONUP, WM_MOUSEMOVE, WM_PAINT,
+    WNDCLASSW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
 
 use crate::dock::renderer::is_dark_theme;
@@ -176,7 +175,10 @@ impl WindowPreviewStrip {
             let st = &mut *ptr;
 
             // Avoid re-registering identical thumbnails if already showing this app.
-            if self.is_visible() && st.app_id == app_id && st.cards.len() == windows.len().min(MAX_PREVIEWS) {
+            if self.is_visible()
+                && st.app_id == app_id
+                && st.cards.len() == windows.len().min(MAX_PREVIEWS)
+            {
                 return;
             }
 
@@ -355,11 +357,31 @@ unsafe extern "system" fn preview_wndproc(
             let mut ps = PAINTSTRUCT::default();
             let hdc = BeginPaint(hwnd, &mut ps);
             if !hdc.0.is_null() {
-                let bg_c = if st.is_dark { rgb(30, 32, 38) } else { rgb(242, 244, 248) };
-                let card_bg = if st.is_dark { rgb(44, 47, 56) } else { rgb(255, 255, 255) };
-                let card_hov = if st.is_dark { rgb(62, 68, 82) } else { rgb(230, 238, 250) };
-                let border_c = if st.is_dark { rgb(72, 76, 88) } else { rgb(210, 214, 222) };
-                let fg_c = if st.is_dark { rgb(242, 244, 248) } else { rgb(28, 30, 36) };
+                let bg_c = if st.is_dark {
+                    rgb(30, 32, 38)
+                } else {
+                    rgb(242, 244, 248)
+                };
+                let card_bg = if st.is_dark {
+                    rgb(44, 47, 56)
+                } else {
+                    rgb(255, 255, 255)
+                };
+                let card_hov = if st.is_dark {
+                    rgb(62, 68, 82)
+                } else {
+                    rgb(230, 238, 250)
+                };
+                let border_c = if st.is_dark {
+                    rgb(72, 76, 88)
+                } else {
+                    rgb(210, 214, 222)
+                };
+                let fg_c = if st.is_dark {
+                    rgb(242, 244, 248)
+                } else {
+                    rgb(28, 30, 36)
+                };
 
                 let bg_br = CreateSolidBrush(bg_c);
                 FillRect(hdc, &ps.rcPaint, bg_br);
@@ -408,7 +430,11 @@ unsafe extern "system" fn preview_wndproc(
 
                     // Subtle dark backing under thumbnail for non-matching aspect ratios.
                     if card.thumb == 0 {
-                        let tb = CreateSolidBrush(if st.is_dark { rgb(20, 22, 26) } else { rgb(225, 228, 234) });
+                        let tb = CreateSolidBrush(if st.is_dark {
+                            rgb(20, 22, 26)
+                        } else {
+                            rgb(225, 228, 234)
+                        });
                         FillRect(hdc, &card.thumb_rect, tb);
                         let _ = DeleteObject(tb);
                     }
@@ -432,8 +458,20 @@ unsafe extern "system" fn preview_wndproc(
                     // Close `×` badge (visible when hovering the card)
                     if hov {
                         let close_hov = st.hover_close == Some(i);
-                        let cb = CreateSolidBrush(if close_hov { rgb(232, 72, 66) } else { rgb(120, 124, 134) });
-                        let cp = CreatePen(PS_SOLID, 1, if close_hov { rgb(232, 72, 66) } else { rgb(120, 124, 134) });
+                        let cb = CreateSolidBrush(if close_hov {
+                            rgb(232, 72, 66)
+                        } else {
+                            rgb(120, 124, 134)
+                        });
+                        let cp = CreatePen(
+                            PS_SOLID,
+                            1,
+                            if close_hov {
+                                rgb(232, 72, 66)
+                            } else {
+                                rgb(120, 124, 134)
+                            },
+                        );
                         let ocb = SelectObject(hdc, cb);
                         let ocp = SelectObject(hdc, cp);
                         let cr = &card.close_rect;
@@ -499,7 +537,8 @@ unsafe extern "system" fn preview_wndproc(
             if let Some(idx) = st.cards.iter().position(|c| pt_in_rect(x, y, &c.card_rect)) {
                 let target_hwnd = st.cards[idx].hwnd;
                 if pt_in_rect(x, y, &st.cards[idx].close_rect) {
-                    let _ = PostMessageW(HWND(target_hwnd as *mut _), WM_CLOSE, WPARAM(0), LPARAM(0));
+                    let _ =
+                        PostMessageW(HWND(target_hwnd as *mut _), WM_CLOSE, WPARAM(0), LPARAM(0));
                     let _ = ShowWindow(hwnd, SW_HIDE);
                     clear_thumbnails(st);
                 } else {

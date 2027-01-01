@@ -3,7 +3,7 @@
 ; registers Startup via HKCU\...\Run, and restores the native Windows taskbar on uninstall.
 
 #define AppName "MacDock"
-#define AppVersion "3.0.1"
+#define AppVersion "4.0.0"
 #define AppPublisher "MacDock Contributors"
 #define AppExeName "MacDock.exe"
 

@@ -25,10 +25,22 @@ fn magnification_bell_curve_peaks_under_cursor_and_decays() {
     let centers = vec![-120.0, -60.0, 0.0, 60.0, 120.0];
     let scales = compute_target_scales(&centers, Some(0.0), 52.0, 8.0, true, 1.6, true);
     assert_eq!(scales.len(), 5);
-    assert!((scales[2] - 1.6).abs() < 0.01, "center icon should reach max scale");
-    assert!(scales[1] > 1.1 && scales[1] < scales[2], "neighbor should partially magnify");
-    assert!((scales[1] - scales[3]).abs() < 0.001, "wave must be symmetric");
-    assert!(scales[0] < scales[1], "outer icon must magnify less than neighbor");
+    assert!(
+        (scales[2] - 1.6).abs() < 0.01,
+        "center icon should reach max scale"
+    );
+    assert!(
+        scales[1] > 1.1 && scales[1] < scales[2],
+        "neighbor should partially magnify"
+    );
+    assert!(
+        (scales[1] - scales[3]).abs() < 0.001,
+        "wave must be symmetric"
+    );
+    assert!(
+        scales[0] < scales[1],
+        "outer icon must magnify less than neighbor"
+    );
 }
 
 #[test]
@@ -70,12 +82,26 @@ fn layout_and_hit_testing_bottom_left_right() {
     let items = build_dock_items(&cfg_base, &[]);
     assert_eq!(items.len(), 3);
 
-    for pos in [DockPosition::Bottom, DockPosition::Left, DockPosition::Right] {
+    for pos in [
+        DockPosition::Bottom,
+        DockPosition::Left,
+        DockPosition::Right,
+    ] {
         let mut cfg = cfg_base.clone();
         cfg.position = pos;
-        let layout = compute_layout(&items, &cfg, &[1.0, 1.0, 1.0], &[0.0, 0.0, 0.0], 1920.0, 1080.0);
+        let layout = compute_layout(
+            &items,
+            &cfg,
+            &[1.0, 1.0, 1.0],
+            &[0.0, 0.0, 0.0],
+            1920.0,
+            1080.0,
+        );
         assert_eq!(layout.slots.len(), 3);
-        assert!(!layout.separators.is_empty(), "should place separator before Recycle Bin");
+        assert!(
+            !layout.separators.is_empty(),
+            "should place separator before Recycle Bin"
+        );
 
         // Hit-test the center of every icon slot.
         for slot in &layout.slots {
@@ -89,7 +115,10 @@ fn layout_and_hit_testing_bottom_left_right() {
 #[test]
 fn deduplicates_pinned_and_running_apps_and_multi_window() {
     let cfg = DockConfig {
-        pinned_apps: vec![PinnedApp::new("Notepad", r"C:\Windows\System32\notepad.exe")],
+        pinned_apps: vec![PinnedApp::new(
+            "Notepad",
+            r"C:\Windows\System32\notepad.exe",
+        )],
         show_running_apps: true,
         show_downloads_stack: false,
         show_recycle_bin: false,
@@ -101,8 +130,18 @@ fn deduplicates_pinned_and_running_apps_and_multi_window() {
             name: "Notepad".to_string(),
             exe_path: PathBuf::from(r"C:\Windows\System32\notepad.exe"),
             windows: vec![
-                sample_window(1, r"C:\Windows\System32\notepad.exe", "a.txt - Notepad", true),
-                sample_window(2, r"C:\Windows\System32\notepad.exe", "b.txt - Notepad", false),
+                sample_window(
+                    1,
+                    r"C:\Windows\System32\notepad.exe",
+                    "a.txt - Notepad",
+                    true,
+                ),
+                sample_window(
+                    2,
+                    r"C:\Windows\System32\notepad.exe",
+                    "b.txt - Notepad",
+                    false,
+                ),
             ],
             is_active: true,
             primary_pid: 1001,
@@ -111,7 +150,12 @@ fn deduplicates_pinned_and_running_apps_and_multi_window() {
             id: r"c:\windows\system32\cmd.exe".to_string(),
             name: "Command Prompt".to_string(),
             exe_path: PathBuf::from(r"C:\Windows\System32\cmd.exe"),
-            windows: vec![sample_window(3, r"C:\Windows\System32\cmd.exe", "cmd", false)],
+            windows: vec![sample_window(
+                3,
+                r"C:\Windows\System32\cmd.exe",
+                "cmd",
+                false,
+            )],
             is_active: false,
             primary_pid: 1003,
         },
@@ -147,7 +191,10 @@ fn pin_unpin_and_reorder_pinned() {
     });
 
     assert!(pin_item(&mut cfg, &item_a));
-    assert!(!pin_item(&mut cfg, &item_a), "duplicate pin should be ignored");
+    assert!(
+        !pin_item(&mut cfg, &item_a),
+        "duplicate pin should be ignored"
+    );
     assert!(pin_item(&mut cfg, &item_b));
     assert!(reorder_pinned(&mut cfg, 0, 1));
     assert_eq!(cfg.pinned_apps[0].name, "Beta");
@@ -161,13 +208,14 @@ fn config_atomic_persistence_and_sanitization() {
     let path = dir.path().join("config.json");
 
     let mut cfg = DockConfig {
-        icon_size: 999.0, // out of bounds -> should clamp to 96
+        icon_size: 999.0,   // out of bounds -> should clamp to 96
         transparency: -1.0, // should clamp to 0.15
         position: DockPosition::Left,
         launch_at_startup: true,
         ..Default::default()
     };
-    cfg.pinned_apps.push(PinnedApp::new("Explorer", r"C:\Windows\explorer.exe"));
+    cfg.pinned_apps
+        .push(PinnedApp::new("Explorer", r"C:\Windows\explorer.exe"));
 
     save_config_to(&path, &cfg).expect("save should succeed");
     let (loaded, existed) = load_config_from(&path);
@@ -192,8 +240,19 @@ fn downloads_stack_shares_right_group_with_single_separator() {
     assert!(items[1].is_downloads);
     assert!(items[2].is_trash);
 
-    let layout = compute_layout(&items, &cfg, &[1.0, 1.0, 1.0], &[0.0, 0.0, 0.0], 1920.0, 1080.0);
-    assert_eq!(layout.separators.len(), 1, "Downloads and Recycle Bin must share the right group with ONE separator");
+    let layout = compute_layout(
+        &items,
+        &cfg,
+        &[1.0, 1.0, 1.0],
+        &[0.0, 0.0, 0.0],
+        1920.0,
+        1080.0,
+    );
+    assert_eq!(
+        layout.separators.len(),
+        1,
+        "Downloads and Recycle Bin must share the right group with ONE separator"
+    );
 }
 
 #[test]
@@ -221,11 +280,31 @@ fn drag_preview_shifts_neighboring_icons() {
         ..Default::default()
     };
     let items = build_dock_items(&cfg, &[]);
-    let mut layout = compute_layout(&items, &cfg, &[1.0, 1.0, 1.0], &[0.0, 0.0, 0.0], 1920.0, 1080.0);
+    let mut layout = compute_layout(
+        &items,
+        &cfg,
+        &[1.0, 1.0, 1.0],
+        &[0.0, 0.0, 0.0],
+        1920.0,
+        1080.0,
+    );
     let b_before = layout.slots[1].x;
-    apply_drag_preview(&mut layout, 0, 2, DockPosition::Bottom, cfg.icon_size, 120.0);
-    assert!(layout.slots[1].x < b_before, "middle icon should slide left when dragging index 0 right");
-    assert!(layout.slots[0].x > b_before, "dragged icon should follow pointer delta");
+    apply_drag_preview(
+        &mut layout,
+        0,
+        2,
+        DockPosition::Bottom,
+        cfg.icon_size,
+        120.0,
+    );
+    assert!(
+        layout.slots[1].x < b_before,
+        "middle icon should slide left when dragging index 0 right"
+    );
+    assert!(
+        layout.slots[0].x > b_before,
+        "dragged icon should follow pointer delta"
+    );
 }
 
 #[test]
@@ -259,7 +338,11 @@ fn notification_diff_detects_wifi_battery_audio_and_monitor_changes() {
         latest_download: None,
     };
     let events = diff_notifications(&prev, &cur);
-    assert_eq!(events.len(), 4, "should detect Wi-Fi, Low Battery, Mute, and Monitor connect");
+    assert_eq!(
+        events.len(),
+        4,
+        "should detect Wi-Fi, Low Battery, Mute, and Monitor connect"
+    );
 }
 
 #[test]
@@ -323,13 +406,30 @@ fn v24_layout_honors_corner_style_and_separators_toggle() {
         ..Default::default()
     };
     let items = build_dock_items(&cfg, &[]);
-    let sharp = compute_layout(&items, &cfg, &[1.0, 1.0, 1.0], &[0.0, 0.0, 0.0], 1920.0, 1080.0);
+    let sharp = compute_layout(
+        &items,
+        &cfg,
+        &[1.0, 1.0, 1.0],
+        &[0.0, 0.0, 0.0],
+        1920.0,
+        1080.0,
+    );
     assert_eq!(sharp.corner_radius, 8.0);
-    assert!(sharp.separators.is_empty(), "separators should hide when disabled");
+    assert!(
+        sharp.separators.is_empty(),
+        "separators should hide when disabled"
+    );
 
     cfg.corner_style = CornerStyle::Pill;
     cfg.show_separators = true;
-    let pill = compute_layout(&items, &cfg, &[1.0, 1.0, 1.0], &[0.0, 0.0, 0.0], 1920.0, 1080.0);
+    let pill = compute_layout(
+        &items,
+        &cfg,
+        &[1.0, 1.0, 1.0],
+        &[0.0, 0.0, 0.0],
+        1920.0,
+        1080.0,
+    );
     assert!(pill.corner_radius > sharp.corner_radius);
     assert_eq!(pill.separators.len(), 1);
 }
@@ -377,7 +477,7 @@ fn config_migration_and_corrupt_backup_preserve_data() {
     std::fs::write(&path, "{broken json!!!").unwrap();
     let (cfg, existed) = load_config_from(&path);
     assert!(!existed);
-    assert_eq!(cfg.schema_version, 3);
+    assert_eq!(cfg.schema_version, 4);
     assert!(path.with_extension("json.bak").exists());
 
     // Saving over existing config uses crash-safe .tmp + .prev swap.
@@ -386,7 +486,7 @@ fn config_migration_and_corrupt_backup_preserve_data() {
     assert!(!path.with_extension("json.prev").exists());
     let (reloaded, ok) = load_config_from(&path);
     assert!(ok);
-    assert_eq!(reloaded.schema_version, 3);
+    assert_eq!(reloaded.schema_version, 4);
 }
 
 #[test]
@@ -417,6 +517,65 @@ fn monitor_selection_falls_back_when_device_disconnected() {
         name: r"\\.\DISPLAY9".to_string(),
     };
     let chosen = select_target_monitor(&missing, &mons);
-    assert!(chosen.is_primary, "must safely fall back to primary when saved monitor disconnects");
+    assert!(
+        chosen.is_primary,
+        "must safely fall back to primary when saved monitor disconnects"
+    );
     assert_eq!(chosen.scale_factor(), 1.25);
+}
+
+#[test]
+fn v40_feature_registry_is_unique_and_complete() {
+    use macdock::core::feature_registry::{has_unique_ids, lookup, FeatureId, FEATURE_REGISTRY};
+    assert!(has_unique_ids(), "every FeatureId must appear exactly once");
+    assert!(FEATURE_REGISTRY.len() >= 18);
+    assert!(lookup(FeatureId::ClipboardManager).is_some());
+    assert!(lookup(FeatureId::SystemMonitor).is_some());
+    assert!(lookup(FeatureId::AppearanceProfiles).is_some());
+}
+
+#[test]
+fn v40_clipboard_manager_filters_secrets_and_persists() {
+    use macdock::services::clipboard_manager::{
+        load_from_path, looks_sensitive, save_to_path, ClipboardEntry,
+    };
+    assert!(looks_sensitive("sk-1234567890abcdefghijklmnopqrstuvwxyz"));
+    assert!(looks_sensitive("ghp_1234567890abcdefghijklmnopqrstuvwxyz"));
+    assert!(looks_sensitive("password=supersecret123"));
+    assert!(looks_sensitive("-----BEGIN RSA PRIVATE KEY-----\nabc"));
+    assert!(!looks_sensitive("Meeting notes for Monday standup"));
+
+    let dir = tempfile::tempdir().unwrap();
+    let p = dir.path().join("clipboard.json");
+    let entries = vec![ClipboardEntry {
+        text: "Hello MacDock 4.0".to_string(),
+        pinned: true,
+        timestamp_secs: 100,
+    }];
+    save_to_path(&p, &entries).expect("save clipboard");
+    let loaded = load_from_path(&p);
+    assert_eq!(loaded, entries);
+}
+
+#[test]
+fn v40_appearance_profiles_and_disk_summary() {
+    use macdock::models::{AppearanceProfile, CornerStyle, DotStyle, ThemeMode};
+    use macdock::services::system_info::{format_disk_summary, DiskSnapshot};
+    let mut cfg = DockConfig::default();
+    AppearanceProfile::Professional.apply(&mut cfg);
+    assert_eq!(cfg.theme, ThemeMode::Dark);
+    assert_eq!(cfg.corner_style, CornerStyle::Sharp);
+    assert_eq!(cfg.dot_style, DotStyle::Line);
+    assert_eq!(cfg.appearance_profile, AppearanceProfile::Professional);
+
+    AppearanceProfile::Transparent.apply(&mut cfg);
+    assert_eq!(cfg.corner_style, CornerStyle::Pill);
+    assert!((cfg.transparency - 0.34).abs() < 0.01);
+
+    let ds = DiskSnapshot {
+        free_gb: 120.5,
+        total_gb: 512.0,
+        used_percent: 76,
+    };
+    assert!(format_disk_summary(ds).contains("120.5 GB free"));
 }

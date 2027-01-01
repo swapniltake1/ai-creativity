@@ -10,29 +10,27 @@ use windows::Win32::Graphics::Direct2D::{
     D2D1CreateFactory, ID2D1DCRenderTarget, ID2D1Factory, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR,
     D2D1_DRAW_TEXT_OPTIONS_CLIP, D2D1_ELLIPSE, D2D1_EXTEND_MODE_CLAMP,
     D2D1_FACTORY_TYPE_SINGLE_THREADED, D2D1_GAMMA_2_2, D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES,
-    D2D1_RENDER_TARGET_PROPERTIES, D2D1_RENDER_TARGET_TYPE_SOFTWARE,
-    D2D1_RENDER_TARGET_USAGE_NONE, D2D1_ROUNDED_RECT,
+    D2D1_RENDER_TARGET_PROPERTIES, D2D1_RENDER_TARGET_TYPE_SOFTWARE, D2D1_RENDER_TARGET_USAGE_NONE,
+    D2D1_ROUNDED_RECT,
 };
 use windows::Win32::Graphics::DirectWrite::{
     DWriteCreateFactory, IDWriteFactory, IDWriteTextFormat, DWRITE_FACTORY_TYPE_SHARED,
     DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT_BOLD,
     DWRITE_FONT_WEIGHT_MEDIUM, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_MEASURING_MODE_NATURAL,
-    DWRITE_PARAGRAPH_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_CENTER,
-    DWRITE_WORD_WRAPPING_NO_WRAP,
+    DWRITE_PARAGRAPH_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_WORD_WRAPPING_NO_WRAP,
 };
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 use windows::Win32::Graphics::Gdi::{
     CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, SelectObject, AC_SRC_ALPHA,
-    AC_SRC_OVER, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, BLENDFUNCTION, DIB_RGB_COLORS, HBITMAP,
-    HDC,
+    AC_SRC_OVER, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, BLENDFUNCTION, DIB_RGB_COLORS, HBITMAP, HDC,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, GetWindowLongPtrW, LoadCursorW,
-    RegisterClassW, SetForegroundWindow, SetWindowLongPtrW, ShowWindow, UpdateLayeredWindow,
-    GWLP_USERDATA, IDC_ARROW, SW_HIDE, SW_SHOW, ULW_ALPHA, WA_INACTIVE, WM_ACTIVATE, WM_CHAR,
-    WM_KEYDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WNDCLASSW, WS_EX_LAYERED, WS_EX_TOOLWINDOW,
-    WS_EX_TOPMOST, WS_POPUP,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, GetWindowLongPtrW, LoadCursorW, RegisterClassW,
+    SetForegroundWindow, SetWindowLongPtrW, ShowWindow, UpdateLayeredWindow, GWLP_USERDATA,
+    IDC_ARROW, SW_HIDE, SW_SHOW, ULW_ALPHA, WA_INACTIVE, WM_ACTIVATE, WM_CHAR, WM_KEYDOWN,
+    WM_LBUTTONUP, WM_MOUSEMOVE, WNDCLASSW, WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+    WS_POPUP,
 };
 
 use crate::dock::application_icons::{fallback_badge_color, ApplicationIconCache};
@@ -240,7 +238,11 @@ unsafe fn force_focus_lp(hwnd: HWND) {
     };
     let fg = GetForegroundWindow();
     let cur_tid = GetCurrentThreadId();
-    let fg_tid = if !fg.0.is_null() { GetWindowThreadProcessId(fg, None) } else { 0 };
+    let fg_tid = if !fg.0.is_null() {
+        GetWindowThreadProcessId(fg, None)
+    } else {
+        0
+    };
     if fg_tid != 0 && fg_tid != cur_tid {
         let _ = AttachThreadInput(cur_tid, fg_tid, true);
     }
@@ -298,7 +300,9 @@ fn collect_launchpad_apps(cfg: &DockConfig) -> Vec<LaunchpadApp> {
 
     let roots: [Option<PathBuf>; 4] = [
         dirs::data_dir().map(|d| d.join(r"Microsoft\Windows\Start Menu\Programs")),
-        Some(PathBuf::from(r"C:\ProgramData\Microsoft\Windows\Start Menu\Programs")),
+        Some(PathBuf::from(
+            r"C:\ProgramData\Microsoft\Windows\Start Menu\Programs",
+        )),
         dirs::desktop_dir(),
         Some(PathBuf::from(r"C:\Users\Public\Desktop")),
     ];
@@ -387,10 +391,21 @@ fn filtered_indices(st: &LaunchpadState) -> Vec<usize> {
             } else {
                 0
             };
-            if score > 0 { Some((score, i)) } else { None }
+            if score > 0 {
+                Some((score, i))
+            } else {
+                None
+            }
         })
         .collect();
-    scored.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| st.all_apps[a.1].name.len().cmp(&st.all_apps[b.1].name.len())));
+    scored.sort_by(|a, b| {
+        b.0.cmp(&a.0).then_with(|| {
+            st.all_apps[a.1]
+                .name
+                .len()
+                .cmp(&st.all_apps[b.1].name.len())
+        })
+    });
     scored.into_iter().map(|(_, i)| i).collect()
 }
 
@@ -445,7 +460,12 @@ unsafe fn paint_launchpad(hwnd: HWND, st: &mut LaunchpadState) {
         .map(|i| st.all_apps[i].clone())
         .collect();
 
-    let rc = RECT { left: 0, top: 0, right: phys_w, bottom: phys_h };
+    let rc = RECT {
+        left: 0,
+        top: 0,
+        right: phys_w,
+        bottom: phys_h,
+    };
     if st.rt.BindDC(st.mem_dc, &rc).is_err() {
         return;
     }
@@ -459,15 +479,64 @@ unsafe fn paint_launchpad(hwnd: HWND, st: &mut LaunchpadState) {
     let sh = 40.0_f32;
     let sx = (st.w_dip - sw) * 0.5;
     let sy = 44.0_f32;
-    if let Ok(b) = st.rt.CreateSolidColorBrush(&color(1.0, 1.0, 1.0, 0.15), None) {
-        st.rt.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: r(sx, sy, sx + sw, sy + sh), radiusX: 14.0, radiusY: 14.0 }, &b);
+    if let Ok(b) = st
+        .rt
+        .CreateSolidColorBrush(&color(1.0, 1.0, 1.0, 0.15), None)
+    {
+        st.rt.FillRoundedRectangle(
+            &D2D1_ROUNDED_RECT {
+                rect: r(sx, sy, sx + sw, sy + sh),
+                radiusX: 14.0,
+                radiusY: 14.0,
+            },
+            &b,
+        );
     }
-    if let Ok(bd) = st.rt.CreateSolidColorBrush(&color(1.0, 1.0, 1.0, 0.30), None) {
-        st.rt.DrawRoundedRectangle(&D2D1_ROUNDED_RECT { rect: r(sx, sy, sx + sw, sy + sh), radiusX: 14.0, radiusY: 14.0 }, &bd, 1.0, None);
+    if let Ok(bd) = st
+        .rt
+        .CreateSolidColorBrush(&color(1.0, 1.0, 1.0, 0.30), None)
+    {
+        st.rt.DrawRoundedRectangle(
+            &D2D1_ROUNDED_RECT {
+                rect: r(sx, sy, sx + sw, sy + sh),
+                radiusX: 14.0,
+                radiusY: 14.0,
+            },
+            &bd,
+            1.0,
+            None,
+        );
     }
-    if let Ok(sb) = st.rt.CreateSolidColorBrush(&color(1.0, 1.0, 1.0, 0.72), None) {
-        st.rt.DrawEllipse(&D2D1_ELLIPSE { point: D2D_POINT_2F { x: sx + 22.0, y: sy + 18.5 }, radiusX: 5.8, radiusY: 5.8 }, &sb, 1.6, None);
-        st.rt.DrawLine(D2D_POINT_2F { x: sx + 26.2, y: sy + 22.7 }, D2D_POINT_2F { x: sx + 30.6, y: sy + 27.1 }, &sb, 1.7, None);
+    if let Ok(sb) = st
+        .rt
+        .CreateSolidColorBrush(&color(1.0, 1.0, 1.0, 0.72), None)
+    {
+        st.rt.DrawEllipse(
+            &D2D1_ELLIPSE {
+                point: D2D_POINT_2F {
+                    x: sx + 22.0,
+                    y: sy + 18.5,
+                },
+                radiusX: 5.8,
+                radiusY: 5.8,
+            },
+            &sb,
+            1.6,
+            None,
+        );
+        st.rt.DrawLine(
+            D2D_POINT_2F {
+                x: sx + 26.2,
+                y: sy + 22.7,
+            },
+            D2D_POINT_2F {
+                x: sx + 30.6,
+                y: sy + 27.1,
+            },
+            &sb,
+            1.7,
+            None,
+        );
     }
     let search_txt = if st.query.is_empty() {
         "Search all apps".to_string()
@@ -479,7 +548,11 @@ unsafe fn paint_launchpad(hwnd: HWND, st: &mut LaunchpadState) {
         &search_txt,
         r(sx + 38.0, sy, sx + sw - 16.0, sy + sh),
         &st.fmt_search,
-        if st.query.is_empty() { color(1.0, 1.0, 1.0, 0.62) } else { color(1.0, 1.0, 1.0, 0.98) },
+        if st.query.is_empty() {
+            color(1.0, 1.0, 1.0, 0.62)
+        } else {
+            color(1.0, 1.0, 1.0, 0.98)
+        },
     );
 
     // Subtle counter subtitle showing total discovered apps + controls.
@@ -522,14 +595,39 @@ unsafe fn paint_launchpad(hwnd: HWND, st: &mut LaunchpadState) {
         let is_hover = st.hover_tile == Some(idx);
         let is_top_match = !st.query.trim().is_empty() && idx == 0;
         if is_hover || is_top_match {
-            let hl_r = r(cx - cell_w * 0.44, iy - 6.0, cx + cell_w * 0.44, iy + icon_sz + 32.0);
-            let hc = if is_top_match { color(ar, ag, ab, 0.28) } else { color(1.0, 1.0, 1.0, 0.12) };
+            let hl_r = r(
+                cx - cell_w * 0.44,
+                iy - 6.0,
+                cx + cell_w * 0.44,
+                iy + icon_sz + 32.0,
+            );
+            let hc = if is_top_match {
+                color(ar, ag, ab, 0.28)
+            } else {
+                color(1.0, 1.0, 1.0, 0.12)
+            };
             if let Ok(hb) = st.rt.CreateSolidColorBrush(&hc, None) {
-                st.rt.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: hl_r, radiusX: 16.0, radiusY: 16.0 }, &hb);
+                st.rt.FillRoundedRectangle(
+                    &D2D1_ROUNDED_RECT {
+                        rect: hl_r,
+                        radiusX: 16.0,
+                        radiusY: 16.0,
+                    },
+                    &hb,
+                );
             }
             if is_top_match {
                 if let Ok(rb) = st.rt.CreateSolidColorBrush(&accent, None) {
-                    st.rt.DrawRoundedRectangle(&D2D1_ROUNDED_RECT { rect: hl_r, radiusX: 16.0, radiusY: 16.0 }, &rb, 1.3, None);
+                    st.rt.DrawRoundedRectangle(
+                        &D2D1_ROUNDED_RECT {
+                            rect: hl_r,
+                            radiusX: 16.0,
+                            radiusY: 16.0,
+                        },
+                        &rb,
+                        1.3,
+                        None,
+                    );
                 }
             }
         }
@@ -549,42 +647,105 @@ unsafe fn paint_launchpad(hwnd: HWND, st: &mut LaunchpadState) {
 
         if let Some(bitmap) = bmp {
             let stops = [
-                D2D1_GRADIENT_STOP { position: 0.0, color: color(0.98, 0.99, 1.0, 0.96) },
-                D2D1_GRADIENT_STOP { position: 1.0, color: color(0.86, 0.89, 0.94, 0.96) },
+                D2D1_GRADIENT_STOP {
+                    position: 0.0,
+                    color: color(0.98, 0.99, 1.0, 0.96),
+                },
+                D2D1_GRADIENT_STOP {
+                    position: 1.0,
+                    color: color(0.86, 0.89, 0.94, 0.96),
+                },
             ];
-            let sq_rr = D2D1_ROUNDED_RECT { rect: ir, radiusX: icon_sz * 0.22, radiusY: icon_sz * 0.22 };
-            if let Ok(sc) = st.rt.CreateGradientStopCollection(&stops, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP) {
+            let sq_rr = D2D1_ROUNDED_RECT {
+                rect: ir,
+                radiusX: icon_sz * 0.22,
+                radiusY: icon_sz * 0.22,
+            };
+            if let Ok(sc) =
+                st.rt
+                    .CreateGradientStopCollection(&stops, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP)
+            {
                 let lg = D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES {
-                    startPoint: D2D_POINT_2F { x: ir.left, y: ir.top },
-                    endPoint: D2D_POINT_2F { x: ir.left, y: ir.bottom },
+                    startPoint: D2D_POINT_2F {
+                        x: ir.left,
+                        y: ir.top,
+                    },
+                    endPoint: D2D_POINT_2F {
+                        x: ir.left,
+                        y: ir.bottom,
+                    },
                 };
                 if let Ok(gb) = st.rt.CreateLinearGradientBrush(&lg, None, &sc) {
                     st.rt.FillRoundedRectangle(&sq_rr, &gb);
                 }
             }
-            if let Ok(rim) = st.rt.CreateSolidColorBrush(&color(1.0, 1.0, 1.0, 0.36), None) {
+            if let Ok(rim) = st
+                .rt
+                .CreateSolidColorBrush(&color(1.0, 1.0, 1.0, 0.36), None)
+            {
                 st.rt.DrawRoundedRectangle(&sq_rr, &rim, 0.9, None);
             }
             let inset = icon_sz * 0.12;
-            let inner = r(ir.left + inset, ir.top + inset, ir.right - inset, ir.bottom - inset);
-            st.rt.DrawBitmap(&bitmap, Some(&inner), 1.0, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, None);
+            let inner = r(
+                ir.left + inset,
+                ir.top + inset,
+                ir.right - inset,
+                ir.bottom - inset,
+            );
+            st.rt.DrawBitmap(
+                &bitmap,
+                Some(&inner),
+                1.0,
+                D2D1_BITMAP_INTERPOLATION_MODE_LINEAR,
+                None,
+            );
         } else {
             let (cr, cg, cb) = fallback_badge_color(&app.name);
             if let Ok(fb) = st.rt.CreateSolidColorBrush(&color(cr, cg, cb, 0.96), None) {
-                st.rt.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: ir, radiusX: icon_sz * 0.22, radiusY: icon_sz * 0.22 }, &fb);
+                st.rt.FillRoundedRectangle(
+                    &D2D1_ROUNDED_RECT {
+                        rect: ir,
+                        radiusX: icon_sz * 0.22,
+                        radiusY: icon_sz * 0.22,
+                    },
+                    &fb,
+                );
             }
-            if let Ok(rim) = st.rt.CreateSolidColorBrush(&color(1.0, 1.0, 1.0, 0.25), None) {
-                st.rt.DrawRoundedRectangle(&D2D1_ROUNDED_RECT { rect: ir, radiusX: icon_sz * 0.22, radiusY: icon_sz * 0.22 }, &rim, 1.0, None);
+            if let Ok(rim) = st
+                .rt
+                .CreateSolidColorBrush(&color(1.0, 1.0, 1.0, 0.25), None)
+            {
+                st.rt.DrawRoundedRectangle(
+                    &D2D1_ROUNDED_RECT {
+                        rect: ir,
+                        radiusX: icon_sz * 0.22,
+                        radiusY: icon_sz * 0.22,
+                    },
+                    &rim,
+                    1.0,
+                    None,
+                );
             }
             let glyph: String = app.name.chars().take(2).collect::<String>().to_uppercase();
-            draw_text(&st.rt, &glyph, ir, &st.fmt_glyph, color(1.0, 1.0, 1.0, 0.98));
+            draw_text(
+                &st.rt,
+                &glyph,
+                ir,
+                &st.fmt_glyph,
+                color(1.0, 1.0, 1.0, 0.98),
+            );
         }
 
         let short_name: String = app.name.chars().take(18).collect();
         draw_text(
             &st.rt,
             &short_name,
-            r(cx - cell_w * 0.45, iy + icon_sz + 7.0, cx + cell_w * 0.45, iy + icon_sz + 29.0),
+            r(
+                cx - cell_w * 0.45,
+                iy + icon_sz + 7.0,
+                cx + cell_w * 0.45,
+                iy + icon_sz + 29.0,
+            ),
             &st.fmt_label,
             color(1.0, 1.0, 1.0, 0.94),
         );
@@ -592,7 +753,12 @@ unsafe fn paint_launchpad(hwnd: HWND, st: &mut LaunchpadState) {
         st.tiles.push(AppTile {
             target: app.target,
             args: app.args,
-            rect: r(cx - cell_w * 0.44, iy - 6.0, cx + cell_w * 0.44, iy + icon_sz + 32.0),
+            rect: r(
+                cx - cell_w * 0.44,
+                iy - 6.0,
+                cx + cell_w * 0.44,
+                iy + icon_sz + 32.0,
+            ),
         });
     }
 
@@ -605,24 +771,65 @@ unsafe fn paint_launchpad(hwnd: HWND, st: &mut LaunchpadState) {
         for p in 0..st.total_pages {
             let cx = dx0 + p as f32 * dot_gap;
             let active = p == st.page;
-            let dc = if active { color(1.0, 1.0, 1.0, 0.98) } else { color(1.0, 1.0, 1.0, 0.34) };
+            let dc = if active {
+                color(1.0, 1.0, 1.0, 0.98)
+            } else {
+                color(1.0, 1.0, 1.0, 0.34)
+            };
             let rad = if active { 4.8 } else { 3.6 };
             if let Ok(db) = st.rt.CreateSolidColorBrush(&dc, None) {
-                st.rt.FillEllipse(&D2D1_ELLIPSE { point: D2D_POINT_2F { x: cx, y: dy }, radiusX: rad, radiusY: rad }, &db);
+                st.rt.FillEllipse(
+                    &D2D1_ELLIPSE {
+                        point: D2D_POINT_2F { x: cx, y: dy },
+                        radiusX: rad,
+                        radiusY: rad,
+                    },
+                    &db,
+                );
             }
-            st.page_dots.push(PageDot { page: p, cx, cy: dy });
+            st.page_dots.push(PageDot {
+                page: p,
+                cx,
+                cy: dy,
+            });
         }
     }
 
     let _ = st.rt.EndDraw(None, None);
-    let dst_pt = POINT { x: st.origin_x, y: st.origin_y };
+    let dst_pt = POINT {
+        x: st.origin_x,
+        y: st.origin_y,
+    };
     let src_pt = POINT { x: 0, y: 0 };
-    let sz = SIZE { cx: phys_w, cy: phys_h };
-    let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: AC_SRC_ALPHA as u8 };
-    let _ = UpdateLayeredWindow(hwnd, None, Some(&dst_pt), Some(&sz), st.mem_dc, Some(&src_pt), COLORREF(0), Some(&blend), ULW_ALPHA);
+    let sz = SIZE {
+        cx: phys_w,
+        cy: phys_h,
+    };
+    let blend = BLENDFUNCTION {
+        BlendOp: AC_SRC_OVER as u8,
+        BlendFlags: 0,
+        SourceConstantAlpha: 255,
+        AlphaFormat: AC_SRC_ALPHA as u8,
+    };
+    let _ = UpdateLayeredWindow(
+        hwnd,
+        None,
+        Some(&dst_pt),
+        Some(&sz),
+        st.mem_dc,
+        Some(&src_pt),
+        COLORREF(0),
+        Some(&blend),
+        ULW_ALPHA,
+    );
 }
 
-unsafe extern "system" fn launchpad_wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+unsafe extern "system" fn launchpad_wndproc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
     let ptr = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut LaunchpadState;
     if ptr.is_null() {
         return DefWindowProcW(hwnd, msg, wparam, lparam);
@@ -639,7 +846,9 @@ unsafe extern "system" fn launchpad_wndproc(hwnd: HWND, msg: u32, wparam: WPARAM
         WM_MOUSEMOVE => {
             let x = (lparam.0 as i16) as f32 / st.scale.max(1.0);
             let y = ((lparam.0 >> 16) as i16) as f32 / st.scale.max(1.0);
-            let next = st.tiles.iter().position(|t| x >= t.rect.left && x <= t.rect.right && y >= t.rect.top && y <= t.rect.bottom);
+            let next = st.tiles.iter().position(|t| {
+                x >= t.rect.left && x <= t.rect.right && y >= t.rect.top && y <= t.rect.bottom
+            });
             if next != st.hover_tile {
                 st.hover_tile = next;
                 paint_launchpad(hwnd, st);
@@ -664,13 +873,24 @@ unsafe extern "system" fn launchpad_wndproc(hwnd: HWND, msg: u32, wparam: WPARAM
             let x = (lparam.0 as i16) as f32 / st.scale.max(1.0);
             let y = ((lparam.0 >> 16) as i16) as f32 / st.scale.max(1.0);
             // Check page dot clicks first!
-            if let Some(dot) = st.page_dots.iter().find(|d| (x - d.cx).abs() <= 9.0 && (y - d.cy).abs() <= 10.0).cloned() {
+            if let Some(dot) = st
+                .page_dots
+                .iter()
+                .find(|d| (x - d.cx).abs() <= 9.0 && (y - d.cy).abs() <= 10.0)
+                .cloned()
+            {
                 st.page = dot.page;
                 st.hover_tile = None;
                 paint_launchpad(hwnd, st);
                 return LRESULT(0);
             }
-            let hit = st.tiles.iter().find(|t| x >= t.rect.left && x <= t.rect.right && y >= t.rect.top && y <= t.rect.bottom).cloned();
+            let hit = st
+                .tiles
+                .iter()
+                .find(|t| {
+                    x >= t.rect.left && x <= t.rect.right && y >= t.rect.top && y <= t.rect.bottom
+                })
+                .cloned();
             hide_and_release(hwnd, st);
             if let Some(tile) = hit {
                 let _ = shortcut_resolver::launch_target(&tile.target, &tile.args);
@@ -736,8 +956,26 @@ unsafe fn make_fmt(
     weight: windows::Win32::Graphics::DirectWrite::DWRITE_FONT_WEIGHT,
 ) -> Option<IDWriteTextFormat> {
     let f = dw
-        .CreateTextFormat(w!("Segoe UI Variable Text"), None, weight, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size, w!("en-us"))
-        .or_else(|_| dw.CreateTextFormat(w!("Segoe UI"), None, weight, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size, w!("en-us")))
+        .CreateTextFormat(
+            w!("Segoe UI Variable Text"),
+            None,
+            weight,
+            DWRITE_FONT_STYLE_NORMAL,
+            DWRITE_FONT_STRETCH_NORMAL,
+            size,
+            w!("en-us"),
+        )
+        .or_else(|_| {
+            dw.CreateTextFormat(
+                w!("Segoe UI"),
+                None,
+                weight,
+                DWRITE_FONT_STYLE_NORMAL,
+                DWRITE_FONT_STRETCH_NORMAL,
+                size,
+                w!("en-us"),
+            )
+        })
         .ok()?;
     let _ = f.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
     let _ = f.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
@@ -745,13 +983,31 @@ unsafe fn make_fmt(
     Some(f)
 }
 
-unsafe fn draw_text(rt: &ID2D1DCRenderTarget, text: &str, rect: D2D_RECT_F, fmt: &IDWriteTextFormat, c: D2D1_COLOR_F) {
+unsafe fn draw_text(
+    rt: &ID2D1DCRenderTarget,
+    text: &str,
+    rect: D2D_RECT_F,
+    fmt: &IDWriteTextFormat,
+    c: D2D1_COLOR_F,
+) {
     let wide: Vec<u16> = text.encode_utf16().collect();
     if let Ok(b) = rt.CreateSolidColorBrush(&c, None) {
-        rt.DrawText(&wide, fmt, &rect, &b, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
+        rt.DrawText(
+            &wide,
+            fmt,
+            &rect,
+            &b,
+            D2D1_DRAW_TEXT_OPTIONS_CLIP,
+            DWRITE_MEASURING_MODE_NATURAL,
+        );
     }
 }
 
 fn r(left: f32, top: f32, right: f32, bottom: f32) -> D2D_RECT_F {
-    D2D_RECT_F { left, top, right, bottom }
+    D2D_RECT_F {
+        left,
+        top,
+        right,
+        bottom,
+    }
 }

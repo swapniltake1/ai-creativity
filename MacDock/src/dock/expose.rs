@@ -109,7 +109,12 @@ impl ExposeOverlay {
         }
     }
 
-    pub fn toggle(&self, monitor: &MonitorInfo, cfg: &DockConfig, filter_windows: Option<Vec<WindowInfo>>) {
+    pub fn toggle(
+        &self,
+        monitor: &MonitorInfo,
+        cfg: &DockConfig,
+        filter_windows: Option<Vec<WindowInfo>>,
+    ) {
         unsafe {
             if windows::Win32::UI::WindowsAndMessaging::IsWindowVisible(self.hwnd).as_bool() {
                 self.hide();
@@ -141,7 +146,13 @@ impl ExposeOverlay {
 
             let s = st.scale;
             let count = wins.len().min(MAX_WINDOWS);
-            let cols = if count <= 2 { count } else if count <= 6 { 3 } else { 4 };
+            let cols = if count <= 2 {
+                count
+            } else if count <= 6 {
+                3
+            } else {
+                4
+            };
             let rows = count.div_ceil(cols);
 
             let max_w = (monitor.bounds.width() as f32 * 0.86) as i32;
@@ -159,7 +170,15 @@ impl ExposeOverlay {
 
             let wx = monitor.bounds.left + (monitor.bounds.width() - st.w_px) / 2;
             let wy = monitor.bounds.top + (monitor.bounds.height() - st.h_px) / 2;
-            let _ = SetWindowPos(self.hwnd, HWND_TOPMOST, wx, wy, st.w_px, st.h_px, windows::Win32::UI::WindowsAndMessaging::SET_WINDOW_POS_FLAGS(0));
+            let _ = SetWindowPos(
+                self.hwnd,
+                HWND_TOPMOST,
+                wx,
+                wy,
+                st.w_px,
+                st.h_px,
+                windows::Win32::UI::WindowsAndMessaging::SET_WINDOW_POS_FLAGS(0),
+            );
             let _ = ShowWindow(self.hwnd, SW_SHOW);
             let _ = SetForegroundWindow(self.hwnd);
 
@@ -171,7 +190,12 @@ impl ExposeOverlay {
                 let c_i = i % cols;
                 let cx0 = pad + c_i as i32 * (card_w + gap);
                 let cy0 = header_h + r_i as i32 * (card_h + gap);
-                let card_rect = RECT { left: cx0, top: cy0, right: cx0 + card_w, bottom: cy0 + card_h };
+                let card_rect = RECT {
+                    left: cx0,
+                    top: cy0,
+                    right: cx0 + card_w,
+                    bottom: cy0 + card_h,
+                };
                 let close_rect = RECT {
                     left: card_rect.right - close_sz - inner,
                     top: card_rect.top + (card_title_h - close_sz) / 2,
@@ -192,7 +216,10 @@ impl ExposeOverlay {
                         dst = fit_aspect(avail, src_sz);
                     }
                     let props = DWM_THUMBNAIL_PROPERTIES {
-                        dwFlags: DWM_TNP_RECTDESTINATION | DWM_TNP_VISIBLE | DWM_TNP_OPACITY | DWM_TNP_SOURCECLIENTAREAONLY,
+                        dwFlags: DWM_TNP_RECTDESTINATION
+                            | DWM_TNP_VISIBLE
+                            | DWM_TNP_OPACITY
+                            | DWM_TNP_SOURCECLIENTAREAONLY,
                         rcDestination: dst,
                         opacity: 255,
                         fVisible: windows::Win32::Foundation::BOOL(1),
@@ -228,7 +255,9 @@ impl ExposeOverlay {
 
 impl Drop for ExposeOverlay {
     fn drop(&mut self) {
-        unsafe { let _ = DestroyWindow(self.hwnd); }
+        unsafe {
+            let _ = DestroyWindow(self.hwnd);
+        }
     }
 }
 
@@ -251,7 +280,12 @@ fn fit_aspect(avail: RECT, src: SIZE) -> RECT {
     let rh = (src.cy as f32 * ratio).round() as i32;
     let left = avail.left + ((aw as i32 - rw) / 2);
     let top = avail.top + ((ah as i32 - rh) / 2);
-    RECT { left, top, right: left + rw, bottom: top + rh }
+    RECT {
+        left,
+        top,
+        right: left + rw,
+        bottom: top + rh,
+    }
 }
 
 fn rgb(r: u8, g: u8, b: u8) -> COLORREF {
@@ -262,7 +296,12 @@ fn in_rect(x: i32, y: i32, r: &RECT) -> bool {
     x >= r.left && x < r.right && y >= r.top && y < r.bottom
 }
 
-unsafe extern "system" fn expose_wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+unsafe extern "system" fn expose_wndproc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
     let ptr = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut ExposeState;
     if ptr.is_null() {
         return DefWindowProcW(hwnd, msg, wparam, lparam);
@@ -313,7 +352,9 @@ unsafe extern "system" fn expose_wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, l
             if hov != st.hover_idx || cls != st.hover_close {
                 st.hover_idx = hov;
                 st.hover_close = cls;
-                if let Some(h) = hov { st.selected_idx = h; }
+                if let Some(h) = hov {
+                    st.selected_idx = h;
+                }
                 let _ = InvalidateRect(hwnd, None, false);
             }
             LRESULT(0)
@@ -337,10 +378,26 @@ unsafe extern "system" fn expose_wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, l
             let mut ps = PAINTSTRUCT::default();
             let hdc = BeginPaint(hwnd, &mut ps);
             if !hdc.0.is_null() {
-                let bg = if st.is_dark { rgb(24, 26, 34) } else { rgb(238, 240, 246) };
-                let card_bg = if st.is_dark { rgb(42, 46, 56) } else { rgb(255, 255, 255) };
-                let card_hov = if st.is_dark { rgb(56, 78, 120) } else { rgb(220, 234, 255) };
-                let fg = if st.is_dark { rgb(244, 246, 252) } else { rgb(26, 28, 36) };
+                let bg = if st.is_dark {
+                    rgb(24, 26, 34)
+                } else {
+                    rgb(238, 240, 246)
+                };
+                let card_bg = if st.is_dark {
+                    rgb(42, 46, 56)
+                } else {
+                    rgb(255, 255, 255)
+                };
+                let card_hov = if st.is_dark {
+                    rgb(56, 78, 120)
+                } else {
+                    rgb(220, 234, 255)
+                };
+                let fg = if st.is_dark {
+                    rgb(244, 246, 252)
+                } else {
+                    rgb(26, 28, 36)
+                };
                 let accent = rgb(52, 132, 246);
 
                 let br_bg = CreateSolidBrush(bg);
@@ -348,33 +405,98 @@ unsafe extern "system" fn expose_wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, l
                 let _ = DeleteObject(br_bg);
 
                 let fh = -(17.0 * st.scale).round() as i32;
-                let ft = CreateFontW(fh, 0, 0, 0, 700, 0, 0, 0, 1, 0, 0, 5, 0, w!("Segoe UI Variable Display"));
+                let ft = CreateFontW(
+                    fh,
+                    0,
+                    0,
+                    0,
+                    700,
+                    0,
+                    0,
+                    0,
+                    1,
+                    0,
+                    0,
+                    5,
+                    0,
+                    w!("Segoe UI Variable Display"),
+                );
                 let old_f = SelectObject(hdc, ft);
                 let _ = SetBkMode(hdc, TRANSPARENT);
                 let _ = SetTextColor(hdc, fg);
-                let mut hdr_r = RECT { left: (22.0 * st.scale) as i32, top: 0, right: st.w_px - (22.0 * st.scale) as i32, bottom: (54.0 * st.scale) as i32 };
-                let mut htxt: Vec<u16> = format!("Mission Control — {} Open Windows (Click to switch • Esc to close)", st.cards.len()).encode_utf16().collect();
-                let _ = DrawTextW(hdc, &mut htxt, &mut hdr_r, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+                let mut hdr_r = RECT {
+                    left: (22.0 * st.scale) as i32,
+                    top: 0,
+                    right: st.w_px - (22.0 * st.scale) as i32,
+                    bottom: (54.0 * st.scale) as i32,
+                };
+                let mut htxt: Vec<u16> = format!(
+                    "Mission Control — {} Open Windows (Click to switch • Esc to close)",
+                    st.cards.len()
+                )
+                .encode_utf16()
+                .collect();
+                let _ = DrawTextW(
+                    hdc,
+                    &mut htxt,
+                    &mut hdr_r,
+                    DT_LEFT | DT_VCENTER | DT_SINGLELINE,
+                );
 
                 let fch = -(12.0 * st.scale).round() as i32;
-                let fc = CreateFontW(fch, 0, 0, 0, 600, 0, 0, 0, 1, 0, 0, 5, 0, w!("Segoe UI Variable Text"));
+                let fc = CreateFontW(
+                    fch,
+                    0,
+                    0,
+                    0,
+                    600,
+                    0,
+                    0,
+                    0,
+                    1,
+                    0,
+                    0,
+                    5,
+                    0,
+                    w!("Segoe UI Variable Text"),
+                );
                 SelectObject(hdc, fc);
                 let rad = (12.0 * st.scale) as i32;
 
                 for (i, c) in st.cards.iter().enumerate() {
                     let sel = st.hover_idx == Some(i) || i == st.selected_idx;
                     let br = CreateSolidBrush(if sel { card_hov } else { card_bg });
-                    let pen = CreatePen(PS_SOLID, if sel || c.is_active { 2 } else { 1 }, if sel || c.is_active { accent } else { rgb(90, 96, 110) });
+                    let pen = CreatePen(
+                        PS_SOLID,
+                        if sel || c.is_active { 2 } else { 1 },
+                        if sel || c.is_active {
+                            accent
+                        } else {
+                            rgb(90, 96, 110)
+                        },
+                    );
                     let ob = SelectObject(hdc, br);
                     let op = SelectObject(hdc, pen);
-                    let _ = RoundRect(hdc, c.card_rect.left, c.card_rect.top, c.card_rect.right, c.card_rect.bottom, rad, rad);
+                    let _ = RoundRect(
+                        hdc,
+                        c.card_rect.left,
+                        c.card_rect.top,
+                        c.card_rect.right,
+                        c.card_rect.bottom,
+                        rad,
+                        rad,
+                    );
                     SelectObject(hdc, ob);
                     SelectObject(hdc, op);
                     let _ = DeleteObject(br);
                     let _ = DeleteObject(pen);
 
                     if c.thumb == 0 {
-                        let tb = CreateSolidBrush(if st.is_dark { rgb(18, 20, 26) } else { rgb(226, 228, 234) });
+                        let tb = CreateSolidBrush(if st.is_dark {
+                            rgb(18, 20, 26)
+                        } else {
+                            rgb(226, 228, 234)
+                        });
                         FillRect(hdc, &c.thumb_rect, tb);
                         let _ = DeleteObject(tb);
                     }
@@ -387,15 +509,40 @@ unsafe extern "system" fn expose_wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, l
                     };
                     let _ = SetTextColor(hdc, fg);
                     let mut tw: Vec<u16> = c.title.encode_utf16().collect();
-                    let _ = DrawTextW(hdc, &mut tw, &mut tr, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+                    let _ = DrawTextW(
+                        hdc,
+                        &mut tw,
+                        &mut tr,
+                        DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX,
+                    );
 
                     if st.hover_idx == Some(i) {
                         let chov = st.hover_close == Some(i);
-                        let cb = CreateSolidBrush(if chov { rgb(232, 72, 66) } else { rgb(120, 126, 140) });
-                        let cp = CreatePen(PS_SOLID, 1, if chov { rgb(232, 72, 66) } else { rgb(120, 126, 140) });
+                        let cb = CreateSolidBrush(if chov {
+                            rgb(232, 72, 66)
+                        } else {
+                            rgb(120, 126, 140)
+                        });
+                        let cp = CreatePen(
+                            PS_SOLID,
+                            1,
+                            if chov {
+                                rgb(232, 72, 66)
+                            } else {
+                                rgb(120, 126, 140)
+                            },
+                        );
                         let ocb = SelectObject(hdc, cb);
                         let ocp = SelectObject(hdc, cp);
-                        let _ = RoundRect(hdc, c.close_rect.left, c.close_rect.top, c.close_rect.right, c.close_rect.bottom, 6, 6);
+                        let _ = RoundRect(
+                            hdc,
+                            c.close_rect.left,
+                            c.close_rect.top,
+                            c.close_rect.right,
+                            c.close_rect.bottom,
+                            6,
+                            6,
+                        );
                         SelectObject(hdc, ocb);
                         SelectObject(hdc, ocp);
                         let _ = DeleteObject(cb);
@@ -403,7 +550,12 @@ unsafe extern "system" fn expose_wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, l
                         let mut xr = c.close_rect;
                         let _ = SetTextColor(hdc, rgb(255, 255, 255));
                         let mut xw: Vec<u16> = "×".encode_utf16().collect();
-                        let _ = DrawTextW(hdc, &mut xw, &mut xr, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+                        let _ = DrawTextW(
+                            hdc,
+                            &mut xw,
+                            &mut xr,
+                            DT_CENTER | DT_VCENTER | DT_SINGLELINE,
+                        );
                     }
                 }
                 SelectObject(hdc, old_f);

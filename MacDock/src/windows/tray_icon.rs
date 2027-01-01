@@ -52,11 +52,7 @@ impl TrayIcon {
         }
 
         let added = unsafe { Shell_NotifyIconW(NIM_ADD, &nid).as_bool() };
-        Self {
-            hwnd,
-            id: 1,
-            added,
-        }
+        Self { hwnd, id: 1, added }
     }
 
     pub fn show_context_menu(hwnd: HWND, dock_visible: bool, taskbar_hidden: bool) -> u32 {
@@ -64,20 +60,35 @@ impl TrayIcon {
             let Ok(menu) = CreatePopupMenu() else {
                 return 0;
             };
-            let _ = AppendMenuW(menu, MF_STRING, TRAY_CMD_SETTINGS as usize, w!("MacDock Settings..."));
+            let _ = AppendMenuW(
+                menu,
+                MF_STRING,
+                TRAY_CMD_SETTINGS as usize,
+                w!("MacDock Settings..."),
+            );
             let toggle_label = if dock_visible {
                 w!("Hide Dock")
             } else {
                 w!("Show Dock")
             };
-            let _ = AppendMenuW(menu, MF_STRING, TRAY_CMD_TOGGLE_VISIBILITY as usize, toggle_label);
+            let _ = AppendMenuW(
+                menu,
+                MF_STRING,
+                TRAY_CMD_TOGGLE_VISIBILITY as usize,
+                toggle_label,
+            );
 
             let mode_label = if taskbar_hidden {
                 w!("Switch to Mode A (Show Taskbar)")
             } else {
                 w!("Switch to Mode B (Hide Taskbar)")
             };
-            let _ = AppendMenuW(menu, MF_STRING, TRAY_CMD_TOGGLE_TASKBAR_MODE as usize, mode_label);
+            let _ = AppendMenuW(
+                menu,
+                MF_STRING,
+                TRAY_CMD_TOGGLE_TASKBAR_MODE as usize,
+                mode_label,
+            );
             let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
             let _ = AppendMenuW(
                 menu,

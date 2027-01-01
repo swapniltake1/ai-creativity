@@ -98,7 +98,14 @@ impl ExtraDisplay {
             let scale = monitor.scale_factor();
             let sw = monitor.bounds.width() as f32 / scale;
             let sh = monitor.bounds.height() as f32 / scale;
-            let layout = compute_layout(items, cfg, animator.scales(), &vec![0.0; items.len()], sw, sh);
+            let layout = compute_layout(
+                items,
+                cfg,
+                animator.scales(),
+                &vec![0.0; items.len()],
+                sw,
+                sh,
+            );
 
             let appbar = DockAppBar::new(hwnd);
 
@@ -165,8 +172,12 @@ impl ExtraDisplay {
 
         if wants_bottom_bar {
             let thickness_px = (self.layout.bar_height_dip * scale).ceil() as i32;
-            if !self.appbar.is_flush_with(&self.monitor, cfg.position, thickness_px) {
-                self.appbar.reserve(&self.monitor, cfg.position, thickness_px);
+            if !self
+                .appbar
+                .is_flush_with(&self.monitor, cfg.position, thickness_px)
+            {
+                self.appbar
+                    .reserve(&self.monitor, cfg.position, thickness_px);
             }
         } else {
             self.appbar.release();
@@ -279,24 +290,49 @@ unsafe extern "system" fn secondary_dock_wndproc(
                     meta.tracking_leave = true;
                 }
             }
-            let _ = PostMessageW(meta.primary_hwnd, WM_MACDOCK_EXTRA_MOVE, WPARAM(meta.index), lparam);
+            let _ = PostMessageW(
+                meta.primary_hwnd,
+                WM_MACDOCK_EXTRA_MOVE,
+                WPARAM(meta.index),
+                lparam,
+            );
             LRESULT(0)
         }
         WM_MOUSELEAVE => {
             meta.tracking_leave = false;
-            let _ = PostMessageW(meta.primary_hwnd, WM_MACDOCK_EXTRA_LEAVE, WPARAM(meta.index), LPARAM(0));
+            let _ = PostMessageW(
+                meta.primary_hwnd,
+                WM_MACDOCK_EXTRA_LEAVE,
+                WPARAM(meta.index),
+                LPARAM(0),
+            );
             LRESULT(0)
         }
         WM_LBUTTONUP => {
-            let _ = PostMessageW(meta.primary_hwnd, WM_MACDOCK_EXTRA_CLICK, WPARAM(meta.index), lparam);
+            let _ = PostMessageW(
+                meta.primary_hwnd,
+                WM_MACDOCK_EXTRA_CLICK,
+                WPARAM(meta.index),
+                lparam,
+            );
             LRESULT(0)
         }
         WM_MACDOCK_APPBAR_CALLBACK => {
-            let _ = PostMessageW(meta.primary_hwnd, WM_MACDOCK_APPBAR_CALLBACK, wparam, lparam);
+            let _ = PostMessageW(
+                meta.primary_hwnd,
+                WM_MACDOCK_APPBAR_CALLBACK,
+                wparam,
+                lparam,
+            );
             LRESULT(0)
         }
         WM_RBUTTONUP => {
-            let _ = PostMessageW(meta.primary_hwnd, WM_MACDOCK_EXTRA_RCLICK, WPARAM(meta.index), lparam);
+            let _ = PostMessageW(
+                meta.primary_hwnd,
+                WM_MACDOCK_EXTRA_RCLICK,
+                WPARAM(meta.index),
+                lparam,
+            );
             LRESULT(0)
         }
         _ => DefWindowProcW(hwnd, msg, wparam, lparam),
