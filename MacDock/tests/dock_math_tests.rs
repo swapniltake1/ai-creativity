@@ -380,7 +380,7 @@ fn v24_config_backwards_compat_and_sanitize() {
     assert_eq!(cfg.corner_style, CornerStyle::Rounded);
     assert_eq!(cfg.icon_style, IconStyle::SquircleAll);
     assert_eq!(cfg.hot_corner_tl, HotCornerAction::MissionControl);
-    assert!(cfg.show_cpu_ram_in_menubar);
+    assert!(!cfg.show_cpu_ram_in_menubar);
     assert!(cfg.auto_trim_ram);
 
     cfg.icon_spacing_scale = 9.0;
@@ -532,6 +532,31 @@ fn v40_feature_registry_is_unique_and_complete() {
     assert!(lookup(FeatureId::ClipboardManager).is_some());
     assert!(lookup(FeatureId::SystemMonitor).is_some());
     assert!(lookup(FeatureId::AppearanceProfiles).is_some());
+    assert!(lookup(FeatureId::QuickLook).is_some());
+    assert!(lookup(FeatureId::VolumeMixer).is_some());
+}
+
+#[test]
+fn quick_look_file_filter_and_request_queue() {
+    use macdock::dock::quick_look::{
+        is_previewable_file, request_quick_look, take_quick_look_request,
+    };
+    assert!(is_previewable_file(std::path::Path::new("photo.PNG")));
+    assert!(is_previewable_file(std::path::Path::new("notes.md")));
+    assert!(is_previewable_file(std::path::Path::new("main.rs")));
+    assert!(!is_previewable_file(std::path::Path::new("setup.exe")));
+    assert!(!is_previewable_file(std::path::Path::new("archive.zip")));
+
+    let sample = PathBuf::from(r"C:\Temp\demo.png");
+    request_quick_look(sample.clone());
+    assert_eq!(take_quick_look_request(), Some(sample));
+    assert_eq!(take_quick_look_request(), None);
+}
+
+#[test]
+fn cpu_ram_hidden_by_default_in_menubar() {
+    let cfg = DockConfig::default();
+    assert!(!cfg.show_cpu_ram_in_menubar);
 }
 
 #[test]

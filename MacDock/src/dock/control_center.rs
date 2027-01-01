@@ -34,6 +34,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 
 use crate::dock::renderer::{color, is_dark_theme};
 use crate::models::{DockConfig, MonitorInfo};
+use crate::windows::audio_mixer::{self, AppAudioSession};
 use crate::windows::shortcut_resolver;
 use crate::windows::system_status::{
     self, day_of_week, days_in_month, local_ymd, SystemStatus, WifiNetwork,
@@ -51,6 +52,7 @@ pub const POP_CMD_TOGGLE_AWAKE: usize = 3008;
 pub const POP_CMD_TOGGLE_FOCUS: usize = 3009;
 pub const POP_CMD_OPEN_SCRATCHPAD: usize = 3010;
 pub const POP_CMD_TRIM_RAM: usize = 3011;
+pub const POP_CMD_QUICK_LOOK: usize = 3012;
 
 const POPOVER_CLASS: PCWSTR = w!("MacDockMacPopoverWindow");
 const SHADOW_PAD: f32 = 16.0;
@@ -59,6 +61,7 @@ const SHADOW_PAD: f32 = 16.0;
 pub enum PopoverKind {
     ControlCenter,
     Wifi,
+    VolumeMixer,
     Battery,
     Calendar,
     Spotlight,
@@ -66,7 +69,10 @@ pub enum PopoverKind {
 
 #[derive(Clone)]
 enum PopAction {
+    OpenControlCenter,
     OpenWifiPanel,
+    OpenVolumeMixer,
+    ToggleAppMute(u32),
     OpenNetworkSettings,
     OpenBluetoothSettings,
     OpenDisplaySettings,
@@ -113,6 +119,9 @@ struct PopoverState {
     vol_track: Option<D2D_RECT_F>,
     dragging_bright: bool,
     dragging_vol: bool,
+    audio_sessions: Vec<AppAudioSession>,
+    app_vol_tracks: Vec<(u32, D2D_RECT_F)>,
+    dragging_app_pid: Option<(u32, D2D_RECT_F)>,
     dnd_on: bool,
     keep_awake_on: bool,
     focus_remaining_secs: Option<u32>,
@@ -210,6 +219,9 @@ impl MacPopover {
                 vol_track: None,
                 dragging_bright: false,
                 dragging_vol: false,
+                audio_sessions: Vec::new(),
+                app_vol_tracks: Vec::new(),
+                dragging_app_pid: None,
                 dnd_on: false,
                 keep_awake_on: false,
                 focus_remaining_secs: None,
@@ -319,6 +331,9 @@ impl MacPopover {
             if kind == PopoverKind::Wifi || kind == PopoverKind::ControlCenter {
                 st.wifi_nets = system_status::list_wifi_networks();
             }
+            if kind == PopoverKind::VolumeMixer {
+                st.audio_sessions = audio_mixer::list_audio_sessions();
+            }
             if kind == PopoverKind::Spotlight {
                 st.query.clear();
                 st.selected_idx = 0;
@@ -412,6 +427,10 @@ fn popover_size_dip(kind: PopoverKind, st: &PopoverState) -> (f32, f32) {
         PopoverKind::Wifi => {
             let rows = st.wifi_nets.len().clamp(1, 7) as f32;
             (296.0, 96.0 + rows * 34.0 + 44.0)
+        }
+        PopoverKind::VolumeMixer => {
+            let rows = st.audio_sessions.len().clamp(1, 6) as f32;
+            (312.0, 62.0 + rows * 56.0 + 40.0)
         }
         PopoverKind::Battery => (272.0, 166.0),
         PopoverKind::Calendar => (284.0, 296.0),
@@ -660,6 +679,11 @@ fn build_spotlight_catalog(cfg: &DockConfig) -> Vec<SpotlightEntry> {
             "Start / Stop Focus Timer",
             "Pomodoro timer in Menu Bar (Ctrl+Alt+F)",
             "macdock:focus",
+        ),
+        (
+            "Per-App Volume Mixer",
+            "Adjust individual app audio levels",
+            "macdock:mixer",
         ),
         (
             "Trim MacDock Memory",
@@ -976,6 +1000,7 @@ unsafe fn paint_popover(hwnd: HWND, st: &mut PopoverState) {
     st.hits.clear();
     st.bright_track = None;
     st.vol_track = None;
+    st.app_vol_tracks.clear();
 
     let rc = RECT {
         left: 0,
@@ -1343,12 +1368,23 @@ unsafe fn paint_popover(hwnd: HWND, st: &mut PopoverState) {
                 r(
                     snd_r.left + 14.0,
                     snd_r.top + 8.0,
-                    snd_r.left + 120.0,
+                    snd_r.left + 72.0,
                     snd_r.top + 28.0,
                 ),
                 &st.fmt_bold,
                 fg,
             );
+            let mix_r = r(
+                snd_r.left + 70.0,
+                snd_r.top + 8.0,
+                snd_r.left + 132.0,
+                snd_r.top + 28.0,
+            );
+            draw_txt(&st.rt, "Mixer ›", mix_r, &st.fmt_small, accent);
+            st.hits.push(HitBox {
+                r: mix_r,
+                action: PopAction::OpenVolumeMixer,
+            });
             draw_txt(
                 &st.rt,
                 &vol_txt,
@@ -1710,6 +1746,121 @@ unsafe fn paint_popover(hwnd: HWND, st: &mut PopoverState) {
             });
         }
 
+        PopoverKind::VolumeMixer => {
+            let back_r = r(x0 + 12.0, y0 + 12.0, x0 + 76.0, y0 + 36.0);
+            draw_txt(&st.rt, "‹ Back", back_r, &st.fmt_bold, accent);
+            st.hits.push(HitBox {
+                r: back_r,
+                action: PopAction::OpenControlCenter,
+            });
+            draw_txt(
+                &st.rt,
+                "Volume Mixer",
+                r(x0 + 80.0, y0 + 12.0, x0 + pw - 18.0, y0 + 36.0),
+                &st.fmt_right,
+                fg,
+            );
+            draw_sep(&st.rt, x0 + 14.0, x0 + pw - 14.0, y0 + 44.0, border_col);
+
+            let track_bg = if is_dark {
+                color(0.36, 0.37, 0.42, 0.85)
+            } else {
+                color(0.84, 0.85, 0.89, 1.0)
+            };
+
+            let mut ry = y0 + 54.0;
+            if st.audio_sessions.is_empty() {
+                draw_txt(
+                    &st.rt,
+                    "No active app audio sessions",
+                    r(x0 + 18.0, ry + 10.0, x0 + pw - 18.0, ry + 40.0),
+                    &st.fmt_body,
+                    fg_muted,
+                );
+                ry += 56.0;
+            } else {
+                for sess in st.audio_sessions.clone() {
+                    let row_r = r(x0 + 12.0, ry, x0 + pw - 12.0, ry + 48.0);
+                    fill_card(&st.rt, row_r, card_bg, border_col);
+                    let lbl: String = sess.name.chars().take(24).collect();
+                    draw_txt(
+                        &st.rt,
+                        &lbl,
+                        r(row_r.left + 12.0, ry + 4.0, row_r.right - 58.0, ry + 22.0),
+                        &st.fmt_bold,
+                        fg,
+                    );
+                    let pct_lbl = if sess.muted {
+                        "Muted".to_string()
+                    } else {
+                        format!("{}%", sess.volume_pct)
+                    };
+                    draw_txt(
+                        &st.rt,
+                        &pct_lbl,
+                        r(row_r.right - 58.0, ry + 4.0, row_r.right - 12.0, ry + 22.0),
+                        &st.fmt_right,
+                        fg_muted,
+                    );
+                    let mute_r = r(row_r.left + 8.0, ry + 22.0, row_r.left + 34.0, ry + 44.0);
+                    draw_txt(
+                        &st.rt,
+                        if sess.muted { "🔇" } else { "🔊" },
+                        mute_r,
+                        &st.fmt_center,
+                        fg,
+                    );
+                    st.hits.push(HitBox {
+                        r: mute_r,
+                        action: PopAction::ToggleAppMute(sess.pid),
+                    });
+
+                    let tr = r(row_r.left + 38.0, ry + 26.0, row_r.right - 14.0, ry + 40.0);
+                    let frac = if sess.muted {
+                        0.0
+                    } else {
+                        sess.volume_pct as f32 / 100.0
+                    };
+                    fill_rr(
+                        &st.rt,
+                        D2D1_ROUNDED_RECT {
+                            rect: tr,
+                            radiusX: 7.0,
+                            radiusY: 7.0,
+                        },
+                        track_bg,
+                    );
+                    let fw = (frac * (tr.right - tr.left)).max(14.0);
+                    fill_rr(
+                        &st.rt,
+                        D2D1_ROUNDED_RECT {
+                            rect: r(tr.left, tr.top, (tr.left + fw).min(tr.right), tr.bottom),
+                            radiusX: 7.0,
+                            radiusY: 7.0,
+                        },
+                        accent,
+                    );
+                    let kx = (tr.left + fw - 7.0).clamp(tr.left + 7.0, tr.right - 7.0);
+                    fill_circle(
+                        &st.rt,
+                        kx,
+                        (tr.top + tr.bottom) * 0.5,
+                        6.8,
+                        color(1.0, 1.0, 1.0, 1.0),
+                    );
+                    st.app_vol_tracks.push((sess.pid, tr));
+                    ry += 56.0;
+                }
+            }
+            draw_sep(&st.rt, x0 + 14.0, x0 + pw - 14.0, ry + 4.0, border_col);
+            let foot_r = r(x0 + 12.0, ry + 8.0, x0 + pw - 12.0, ry + 34.0);
+            draw_txt(&st.rt, "Sound Settings...", foot_r, &st.fmt_bold, accent);
+            st.hits.push(HitBox {
+                r: foot_r,
+                action: PopAction::LaunchTarget("ms-settings:sound".to_string(), String::new()),
+            });
+        }
+
         PopoverKind::Battery => {
             let pct = st.status.battery_percent.unwrap_or(100);
             let chg = st.status.battery_charging;
@@ -2004,6 +2155,7 @@ unsafe extern "system" fn popover_wndproc(
                 st.visible = false;
                 st.dragging_bright = false;
                 st.dragging_vol = false;
+                st.dragging_app_pid = None;
                 let _ = ShowWindow(hwnd, SW_HIDE);
                 release_pop_dib(st);
             }
@@ -2012,6 +2164,25 @@ unsafe extern "system" fn popover_wndproc(
         WM_LBUTTONDOWN => {
             let x = (lparam.0 as i16) as f32 / st.scale.max(1.0);
             let y = ((lparam.0 >> 16) as i16) as f32 / st.scale.max(1.0);
+            if st.kind == PopoverKind::VolumeMixer {
+                if let Some((pid, tr)) = st
+                    .app_vol_tracks
+                    .iter()
+                    .find(|(_, tr)| {
+                        x >= tr.left - 6.0
+                            && x <= tr.right + 6.0
+                            && y >= tr.top - 8.0
+                            && y <= tr.bottom + 8.0
+                    })
+                    .copied()
+                {
+                    st.dragging_app_pid = Some((pid, tr));
+                    SetCapture(hwnd);
+                    apply_app_volume_from_x(st, pid, tr, x);
+                    paint_popover(hwnd, st);
+                    return LRESULT(0);
+                }
+            }
             if let Some(tr) = st.bright_track {
                 if x >= tr.left - 6.0
                     && x <= tr.right + 6.0
@@ -2049,7 +2220,11 @@ unsafe extern "system" fn popover_wndproc(
             LRESULT(0)
         }
         WM_MOUSEMOVE => {
-            if st.dragging_bright {
+            if let Some((pid, tr)) = st.dragging_app_pid {
+                let x = (lparam.0 as i16) as f32 / st.scale.max(1.0);
+                apply_app_volume_from_x(st, pid, tr, x);
+                paint_popover(hwnd, st);
+            } else if st.dragging_bright {
                 if let Some(tr) = st.bright_track {
                     let x = (lparam.0 as i16) as f32 / st.scale.max(1.0);
                     apply_brightness_from_x(st, tr, x);
@@ -2065,9 +2240,10 @@ unsafe extern "system" fn popover_wndproc(
             LRESULT(0)
         }
         WM_LBUTTONUP => {
-            if st.dragging_bright || st.dragging_vol {
+            if st.dragging_bright || st.dragging_vol || st.dragging_app_pid.is_some() {
                 st.dragging_bright = false;
                 st.dragging_vol = false;
+                st.dragging_app_pid = None;
                 let _ = ReleaseCapture();
             }
             LRESULT(0)
@@ -2103,6 +2279,20 @@ unsafe extern "system" fn popover_wndproc(
                     // Enter launches selected app, copies math result, or runs web search.
                     if let Some(item) = filtered_spotlight(st).get(st.selected_idx).cloned() {
                         run_action(hwnd, st, PopAction::LaunchTarget(item.target, item.args));
+                    }
+                }
+                0x72 if st.kind == PopoverKind::Spotlight => {
+                    // F3: graphical Quick Look preview for selected file/folder.
+                    if let Some(item) = filtered_spotlight(st).get(st.selected_idx).cloned() {
+                        trigger_quick_look_for_entry(hwnd, st, &item.target);
+                    }
+                }
+                0x50 if st.kind == PopoverKind::Spotlight
+                    && windows::Win32::UI::Input::KeyboardAndMouse::GetKeyState(0x11) < 0 =>
+                {
+                    // Ctrl+P: graphical Quick Look preview for selected file/folder.
+                    if let Some(item) = filtered_spotlight(st).get(st.selected_idx).cloned() {
+                        trigger_quick_look_for_entry(hwnd, st, &item.target);
                     }
                 }
                 _ => {}
@@ -2147,12 +2337,65 @@ fn apply_volume_from_x(st: &mut PopoverState, tr: D2D_RECT_F, x: f32) {
     }
 }
 
+fn apply_app_volume_from_x(st: &mut PopoverState, pid: u32, tr: D2D_RECT_F, x: f32) {
+    let frac = ((x - tr.left) / (tr.right - tr.left).max(1.0)).clamp(0.0, 1.0);
+    if audio_mixer::set_app_volume(pid, frac) {
+        if let Some(s) = st.audio_sessions.iter_mut().find(|s| s.pid == pid) {
+            s.volume_pct = (frac * 100.0).round() as u32;
+            if frac > 0.01 {
+                s.muted = false;
+            }
+        }
+    }
+}
+
+unsafe fn trigger_quick_look_for_entry(hwnd: HWND, st: &mut PopoverState, target: &str) {
+    if target.starts_with("macdock:")
+        || target.starts_with("http://")
+        || target.starts_with("https://")
+        || target.starts_with("ms-settings:")
+        || target.starts_with("shell:")
+    {
+        return;
+    }
+    let p = PathBuf::from(target);
+    if p.exists() {
+        crate::dock::quick_look::request_quick_look(p);
+        st.visible = false;
+        let _ = ShowWindow(hwnd, SW_HIDE);
+        release_pop_dib(st);
+        let _ = PostMessageW(
+            st.dock_hwnd,
+            WM_MACDOCK_POPOVER_CMD,
+            WPARAM(POP_CMD_QUICK_LOOK),
+            LPARAM(0),
+        );
+    }
+}
+
 unsafe fn run_action(hwnd: HWND, st: &mut PopoverState, action: PopAction) {
     match action {
+        PopAction::OpenControlCenter => {
+            st.kind = PopoverKind::ControlCenter;
+            paint_popover(hwnd, st);
+        }
         PopAction::OpenWifiPanel => {
             st.kind = PopoverKind::Wifi;
             st.wifi_nets = system_status::list_wifi_networks();
             paint_popover(hwnd, st);
+        }
+        PopAction::OpenVolumeMixer => {
+            st.kind = PopoverKind::VolumeMixer;
+            st.audio_sessions = audio_mixer::list_audio_sessions();
+            paint_popover(hwnd, st);
+        }
+        PopAction::ToggleAppMute(pid) => {
+            if let Some(muted) = audio_mixer::toggle_app_mute(pid) {
+                if let Some(s) = st.audio_sessions.iter_mut().find(|s| s.pid == pid) {
+                    s.muted = muted;
+                }
+                paint_popover(hwnd, st);
+            }
         }
         PopAction::OpenNetworkSettings => {
             st.visible = false;
@@ -2291,6 +2534,14 @@ unsafe fn run_action(hwnd: HWND, st: &mut PopoverState, action: PopAction) {
             paint_popover(hwnd, st);
         }
         PopAction::LaunchTarget(tgt, args) => {
+            if tgt == "macdock:mixer" {
+                st.kind = PopoverKind::VolumeMixer;
+                st.audio_sessions = audio_mixer::list_audio_sessions();
+                st.visible = true;
+                paint_popover(hwnd, st);
+                let _ = ShowWindow(hwnd, SW_SHOW);
+                return;
+            }
             st.visible = false;
             let _ = ShowWindow(hwnd, SW_HIDE);
             if tgt == "macdock:settings" {

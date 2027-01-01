@@ -66,7 +66,21 @@ fn load_notes() -> String {
 }
 
 fn save_notes(text: &str) {
-    let _ = std::fs::write(notes_path(), text.as_bytes());
+    let path = notes_path();
+    // Rolling backup: preserve previous non-empty snapshot in notes.bak before overwriting/clearing.
+    if let Ok(prev) = std::fs::read_to_string(&path) {
+        if !prev.trim().is_empty() && prev != text {
+            let bak = path.with_extension("txt.bak");
+            let _ = std::fs::write(bak, prev.as_bytes());
+        }
+    }
+    let tmp = path.with_extension("txt.tmp");
+    if std::fs::write(&tmp, text.as_bytes()).is_ok() {
+        if path.exists() {
+            let _ = std::fs::remove_file(&path);
+        }
+        let _ = std::fs::rename(&tmp, &path);
+    }
 }
 
 impl QuickScratchpad {

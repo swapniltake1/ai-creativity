@@ -365,8 +365,8 @@ impl Drop for DesktopWidget {
 
 fn widget_card_size(style: WidgetStyle) -> (f32, f32) {
     match style {
-        WidgetStyle::Full => (258.0, 342.0),
-        WidgetStyle::Compact => (258.0, 178.0),
+        WidgetStyle::Full => (258.0, 268.0),
+        WidgetStyle::Compact => (258.0, 140.0),
         WidgetStyle::Minimal => (232.0, 98.0),
     }
 }
@@ -544,48 +544,11 @@ unsafe fn paint_widget(hwnd: HWND, st: &mut WidgetState) {
         muted,
     );
 
-    if st.style != WidgetStyle::Minimal {
-        // Subtle separator
-        draw_line(&st.rt, x0 + 16.0, x0 + cw - 16.0, y0 + 92.0, border);
-
-        // Live CPU / RAM / Battery progress bars
-        let mut gy = y0 + 102.0;
+    if st.style == WidgetStyle::Compact {
+        // Clean single Battery / Network bar only (CPU/RAM removed!)
+        draw_line(&st.rt, x0 + 16.0, x0 + cw - 16.0, y0 + 94.0, border);
+        let gy = y0 + 104.0;
         let gauge_w = cw - 36.0;
-        draw_gauge(
-            &st.rt,
-            x0 + 18.0,
-            gy,
-            gauge_w,
-            "CPU",
-            &format!("{}%", st.status.cpu_percent),
-            st.status.cpu_percent as f32 / 100.0,
-            accent,
-            sub_bg,
-            fg,
-            muted,
-            &st.fmt_label,
-            &st.fmt_right,
-        );
-        gy += 24.0;
-        draw_gauge(
-            &st.rt,
-            x0 + 18.0,
-            gy,
-            gauge_w,
-            "RAM",
-            &format!(
-                "{:.1}/{:.0}G",
-                st.status.ram_used_gb, st.status.ram_total_gb
-            ),
-            st.status.ram_percent as f32 / 100.0,
-            color(0.62, 0.38, 0.96, 1.0),
-            sub_bg,
-            fg,
-            muted,
-            &st.fmt_label,
-            &st.fmt_right,
-        );
-        gy += 24.0;
         if let Some(pct) = st.status.battery_percent {
             let bc = if st.status.battery_charging {
                 color(0.18, 0.78, 0.42, 1.0)
@@ -639,9 +602,9 @@ unsafe fn paint_widget(hwnd: HWND, st: &mut WidgetState) {
     }
 
     if st.style == WidgetStyle::Full {
-        // Mini Live Month Calendar
-        let cal_y = y0 + 182.0;
-        draw_line(&st.rt, x0 + 16.0, x0 + cw - 16.0, cal_y - 6.0, border);
+        // Mini Live Month Calendar right below Clock & Date (no CPU/RAM gauges!)
+        let cal_y = y0 + 104.0;
+        draw_line(&st.rt, x0 + 16.0, x0 + cw - 16.0, cal_y - 8.0, border);
         draw_txt(
             &st.rt,
             &format!("{} {}", month_short(mo), yr),

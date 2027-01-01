@@ -78,7 +78,6 @@ enum MenuZone {
     Notifications,
     ControlCenter,
     Clock,
-    SysStats,
     FocusPill,
 }
 
@@ -649,32 +648,8 @@ impl MacMenuBar {
                 rx -= 6.0;
             }
 
-            // Right 7: Live CPU / RAM chip (`CPU 6% · 7.4G`) + Caffeine dot when awake.
-            if cfg.show_cpu_ram_in_menubar {
-                let sys_txt = if self.keep_awake_on {
-                    format!("☕ {}", self.status.compact_sys_label())
-                } else {
-                    self.status.compact_sys_label()
-                };
-                let sw = (sys_txt.chars().count() as f32 * 6.5 + 14.0).clamp(86.0, 148.0);
-                rx -= sw;
-                if hover == Some(MenuZone::SysStats) {
-                    self.draw_hover(rx, sw, hover_bg);
-                }
-                draw_text(
-                    &self.rt,
-                    &sys_txt,
-                    rx + 2.0,
-                    sw - 6.0,
-                    &self.fmt_clock,
-                    fg_muted,
-                );
-                items.push(HitItem {
-                    x0: rx,
-                    x1: rx + sw,
-                    zone: MenuZone::SysStats,
-                });
-            } else if self.keep_awake_on {
+            // Right 7: Optional Caffeine ☕ indicator when Keep Awake is active (CPU/RAM removed from Menu Bar).
+            if self.keep_awake_on {
                 let cw = 26.0;
                 rx -= cw;
                 draw_text(&self.rt, "☕", rx + 2.0, cw - 4.0, &self.fmt_clock, accent);
@@ -1220,9 +1195,6 @@ unsafe extern "system" fn menubar_wndproc(
                             LPARAM(0),
                         );
                     }
-                    MenuZone::SysStats => {
-                        let _ = crate::windows::shortcut_resolver::launch_target("taskmgr.exe", "");
-                    }
                     MenuZone::FocusPill => {
                         let _ = PostMessageW(
                             ctx.dock_hwnd,
@@ -1339,6 +1311,12 @@ unsafe fn show_popup(hwnd: HWND, dock_hwnd: HWND, x: i32, y: i32, zone: MenuZone
             let _ = AppendMenuW(menu, MF_STRING, 52, w!("Tile Bottom Half"));
             let _ = AppendMenuW(menu, MF_STRING, 53, w!("Center Large (Ctrl+Alt+C)"));
             let _ = AppendMenuW(menu, MF_STRING, 54, w!("Move to Next Monitor (Ctrl+Alt+N)"));
+            let _ = AppendMenuW(
+                menu,
+                MF_STRING,
+                55,
+                w!("Pin / Unpin Window on Top (Ctrl+Alt+P)"),
+            );
             let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
             let _ = AppendMenuW(menu, MF_STRING, 37, w!("Next Window (Alt+Tab)"));
             let _ = AppendMenuW(menu, MF_STRING, 30, w!("Show Desktop (Win+D)"));
@@ -1446,6 +1424,9 @@ unsafe fn show_popup(hwnd: HWND, dock_hwnd: HWND, x: i32, y: i32, zone: MenuZone
         54 => crate::windows::window_manager::snap_foreground_window(
             crate::windows::window_manager::WindowSnap::NextMonitor,
         ),
+        55 => {
+            let _ = crate::windows::window_manager::toggle_foreground_always_on_top();
+        }
         MB_CMD_OPEN_NOTIFS
         | MB_CMD_SETTINGS
         | MB_CMD_TOGGLE_THEME

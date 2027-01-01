@@ -30,9 +30,9 @@ use crate::core::settings;
 use crate::dock::animation::DockAnimator;
 use crate::dock::control_center::{
     MacPopover, PopoverKind, POP_CMD_COPY_NOTIFY, POP_CMD_OPEN_EXPOSE, POP_CMD_OPEN_NOTIFS,
-    POP_CMD_OPEN_SCRATCHPAD, POP_CMD_OPEN_SETTINGS, POP_CMD_RESTORE_TASKBAR, POP_CMD_SYNC_DND,
-    POP_CMD_TOGGLE_AWAKE, POP_CMD_TOGGLE_FOCUS, POP_CMD_TOGGLE_THEME, POP_CMD_TRIM_RAM,
-    WM_MACDOCK_POPOVER_CMD,
+    POP_CMD_OPEN_SCRATCHPAD, POP_CMD_OPEN_SETTINGS, POP_CMD_QUICK_LOOK, POP_CMD_RESTORE_TASKBAR,
+    POP_CMD_SYNC_DND, POP_CMD_TOGGLE_AWAKE, POP_CMD_TOGGLE_FOCUS, POP_CMD_TOGGLE_THEME,
+    POP_CMD_TRIM_RAM, WM_MACDOCK_POPOVER_CMD,
 };
 use crate::dock::desktop_widget::{
     DesktopWidget, WDG_CMD_AWAKE, WDG_CMD_FOCUS, WDG_CMD_HIDE, WDG_CMD_MOVED, WDG_CMD_NOTES,
@@ -56,6 +56,7 @@ use crate::dock::menu_bar::{
 use crate::dock::notifications::{
     diff_notifications, latest_download_marker, NoticeKind, NotificationManager, SystemSnapshot,
 };
+use crate::dock::quick_look::{self, QuickLook};
 use crate::dock::renderer::{is_dark_theme, DockRenderer};
 use crate::dock::scratchpad::QuickScratchpad;
 use crate::dock::secondary_display::{
@@ -116,6 +117,7 @@ const HOTKEY_NEXT_MON: i32 = 8; // Ctrl+Alt+N
 const HOTKEY_SCRATCHPAD: i32 = 9; // Ctrl+Alt+S
 const HOTKEY_KEEP_AWAKE: i32 = 10; // Ctrl+Alt+K
 const HOTKEY_FOCUS_TIMER: i32 = 11; // Ctrl+Alt+F
+const HOTKEY_PIN_TOP: i32 = 12; // Ctrl+Alt+P
 const WM_HOTKEY_MSG: u32 = 0x0312;
 
 const WM_IPC_OPEN_SETTINGS: &str = "MacDock_IPC_OpenSettings_v1";
@@ -199,6 +201,7 @@ struct DockAppState {
     notifications: Option<NotificationManager>,
     expose: Option<ExposeOverlay>,
     scratchpad: Option<QuickScratchpad>,
+    quick_look: Option<QuickLook>,
     widget: Option<DesktopWidget>,
     focus_remaining_secs: Option<u32>,
     last_hot_corner: Option<u8>,
@@ -287,6 +290,7 @@ impl DockAppState {
             notifications: None,
             expose: None,
             scratchpad: None,
+            quick_look: None,
             widget: None,
             focus_remaining_secs: None,
             last_hot_corner: None,
@@ -959,6 +963,33 @@ impl DockAppState {
                     window_manager::quit_application(&item.windows, false);
                 }
             }
+            ContextAction::LaunchCustom(target, args) => {
+                let _ = shortcut_resolver::launch_target(&target, &args);
+            }
+            ContextAction::EmptyTrash => {
+                if shortcut_resolver::empty_recycle_bin(self.hwnd) {
+                    let nonempty = shortcut_resolver::is_recycle_bin_nonempty();
+                    self.last_recycle_nonempty = nonempty;
+                    crate::dock::renderer::set_trash_nonempty(nonempty);
+                    self.renderer.icons.drop_bitmaps();
+                    self.render_frame();
+                    let cfg = self.config.lock().unwrap().clone();
+                    if let Some(notif) = &self.notifications {
+                        notif.push(
+                            "Recycle Bin",
+                            if nonempty {
+                                "Recycle Bin updated"
+                            } else {
+                                "Recycle Bin emptied"
+                            },
+                            NoticeKind::Info,
+                            None,
+                            &self.active_monitor,
+                            &cfg,
+                        );
+                    }
+                }
+            }
             ContextAction::OpenSettings => {
                 self.open_settings();
             }
@@ -1128,6 +1159,7 @@ pub fn run(open_settings_on_start: bool, is_startup_launch: bool) -> i32 {
         state.notifications = NotificationManager::new();
         state.expose = ExposeOverlay::new();
         state.scratchpad = QuickScratchpad::new();
+        state.quick_look = QuickLook::new();
         state.widget = DesktopWidget::new(hwnd);
         if let Some(w) = &mut state.widget {
             w.sync(
@@ -1217,6 +1249,12 @@ pub fn run(open_settings_on_start: bool, is_startup_launch: bool) -> i32 {
             HOTKEY_FOCUS_TIMER,
             MOD_CONTROL | MOD_ALT | MOD_NOREPEAT,
             b'F' as u32,
+        );
+        let _ = RegisterHotKey(
+            hwnd,
+            HOTKEY_PIN_TOP,
+            MOD_CONTROL | MOD_ALT | MOD_NOREPEAT,
+            b'P' as u32,
         );
 
         // Initial render & show.
@@ -1967,6 +2005,14 @@ unsafe extern "system" fn dock_wndproc(
                         sp.toggle(&state.active_monitor, &cfg);
                     }
                 }
+                POP_CMD_QUICK_LOOK => {
+                    if let Some(path) = quick_look::take_quick_look_request() {
+                        let cfg = state.config.lock().unwrap().clone();
+                        if let Some(ql) = &state.quick_look {
+                            ql.preview(&path, &state.active_monitor, &cfg);
+                        }
+                    }
+                }
                 POP_CMD_TRIM_RAM => {
                     let (before, after) = system_status::trim_working_set();
                     let cfg = state.config.lock().unwrap().clone();
@@ -2470,6 +2516,24 @@ unsafe extern "system" fn dock_wndproc(
                 toggle_keep_awake_action(state);
             } else if id == HOTKEY_FOCUS_TIMER {
                 toggle_focus_timer_action(hwnd, state);
+            } else if id == HOTKEY_PIN_TOP {
+                if let Some((title, pinned)) = window_manager::toggle_foreground_always_on_top() {
+                    if let Some(notif) = &state.notifications {
+                        let short: String = title.chars().take(42).collect();
+                        notif.push(
+                            if pinned {
+                                "Pinned Always on Top"
+                            } else {
+                                "Unpinned from Top"
+                            },
+                            short,
+                            NoticeKind::Info,
+                            None,
+                            &state.active_monitor,
+                            &cfg,
+                        );
+                    }
+                }
             } else if id == HOTKEY_RESTORE_TASKBAR {
                 state.config.lock().unwrap().taskbar_mode = TaskbarMode::Coexist;
                 let snap = state.config.lock().unwrap().clone();
@@ -2497,6 +2561,7 @@ unsafe extern "system" fn dock_wndproc(
             let _ = UnregisterHotKey(hwnd, HOTKEY_SCRATCHPAD);
             let _ = UnregisterHotKey(hwnd, HOTKEY_KEEP_AWAKE);
             let _ = UnregisterHotKey(hwnd, HOTKEY_FOCUS_TIMER);
+            let _ = UnregisterHotKey(hwnd, HOTKEY_PIN_TOP);
             if state.config.lock().unwrap().clipboard_clear_on_exit {
                 state.clipboard.clear_all();
             }

@@ -14,6 +14,8 @@ pub enum ContextAction {
     NewWindow,
     ActivateWindow(isize),
     ShowAllWindows,
+    EmptyTrash,
+    LaunchCustom(String, String),
     Pin,
     Unpin,
     OpenFileLocation,
@@ -35,7 +37,44 @@ const CMD_QUIT_APP: usize = 17;
 const CMD_SETTINGS: usize = 18;
 const CMD_RESTORE_TASKBAR: usize = 19;
 const CMD_SHOW_ALL_WINDOWS: usize = 20;
+const CMD_EMPTY_TRASH: usize = 21;
+const CMD_JUMP_BASE: usize = 200;
 const CMD_WINDOW_BASE: usize = 100;
+
+/// Returns app-specific Quick Action jump-list entries for popular Windows apps.
+fn jump_list_for(item: &DockItem) -> Vec<(&'static str, &'static str, &'static str)> {
+    let tl = item.target.to_ascii_lowercase();
+    let nl = item.name.to_ascii_lowercase();
+    if nl == "file explorer" || tl.ends_with("\\explorer.exe") {
+        vec![
+            ("Desktop", "explorer.exe", "shell:Desktop"),
+            ("Downloads", "explorer.exe", "shell:Downloads"),
+            ("Documents", "explorer.exe", "shell:Personal"),
+            ("Pictures", "explorer.exe", "shell:My Pictures"),
+        ]
+    } else if nl == "google chrome" || tl.ends_with("\\chrome.exe") {
+        vec![("New Incognito Window", "", "--incognito")]
+    } else if nl == "microsoft edge" || tl.ends_with("\\msedge.exe") {
+        vec![("New InPrivate Window", "", "--inprivate")]
+    } else if nl == "vs code" || tl.ends_with("\\code.exe") {
+        vec![("New Empty Window", "", "--new-window")]
+    } else if tl.ends_with("\\wt.exe") {
+        vec![
+            ("Open PowerShell", "powershell.exe", ""),
+            ("Open Command Prompt", "cmd.exe", ""),
+        ]
+    } else if tl == "ms-settings:" {
+        vec![
+            ("Display Settings", "ms-settings:display", ""),
+            ("Sound Settings", "ms-settings:sound", ""),
+            ("Wi-Fi & Network", "ms-settings:network-wifi", ""),
+            ("Bluetooth", "ms-settings:bluetooth", ""),
+            ("Windows Update", "ms-settings:windowsupdate", ""),
+        ]
+    } else {
+        Vec::new()
+    }
+}
 
 /// Displays the macOS-inspired right-click context menu for a Dock icon or empty shelf space.
 pub fn show_item_menu(hwnd: HWND, item: Option<&DockItem>) -> ContextAction {
@@ -43,6 +82,7 @@ pub fn show_item_menu(hwnd: HWND, item: Option<&DockItem>) -> ContextAction {
         let Ok(menu) = CreatePopupMenu() else {
             return ContextAction::None;
         };
+        let mut jump_actions: Vec<(String, String)> = Vec::new();
 
         if let Some(app) = item {
             // Multiple open windows listed at top for quick switching.
@@ -78,6 +118,25 @@ pub fn show_item_menu(hwnd: HWND, item: Option<&DockItem>) -> ContextAction {
                 };
                 let _ = AppendMenuW(menu, MF_STRING, CMD_OPEN, open_label);
                 let _ = AppendMenuW(menu, MF_STRING, CMD_NEW_WINDOW, w!("New Window"));
+                let jumps = jump_list_for(app);
+                if !jumps.is_empty() {
+                    let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
+                    for (ji, (lbl, tgt, args)) in jumps.into_iter().enumerate() {
+                        let resolved_tgt = if tgt.is_empty() {
+                            app.target.clone()
+                        } else {
+                            tgt.to_string()
+                        };
+                        let label = HSTRING::from(lbl);
+                        let _ = AppendMenuW(
+                            menu,
+                            MF_STRING,
+                            CMD_JUMP_BASE + ji,
+                            PCWSTR(label.as_ptr()),
+                        );
+                        jump_actions.push((resolved_tgt, args.to_string()));
+                    }
+                }
                 let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
 
                 if app.is_pinned {
@@ -108,6 +167,24 @@ pub fn show_item_menu(hwnd: HWND, item: Option<&DockItem>) -> ContextAction {
                 let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
             } else {
                 let _ = AppendMenuW(menu, MF_STRING, CMD_OPEN, w!("Open Recycle Bin"));
+                let (cnt, bytes) = crate::windows::shortcut_resolver::query_recycle_bin_stats();
+                if cnt > 0 {
+                    let mb = bytes as f64 / (1024.0 * 1024.0);
+                    let lbl = HSTRING::from(format!(
+                        "Empty Recycle Bin ({} item{}, {:.1} MB)",
+                        cnt,
+                        if cnt == 1 { "" } else { "s" },
+                        mb
+                    ));
+                    let _ = AppendMenuW(menu, MF_STRING, CMD_EMPTY_TRASH, PCWSTR(lbl.as_ptr()));
+                } else {
+                    let _ = AppendMenuW(
+                        menu,
+                        MF_STRING | MF_GRAYED,
+                        CMD_EMPTY_TRASH,
+                        w!("Empty Recycle Bin (Empty)"),
+                    );
+                }
                 let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
             }
         }
@@ -147,6 +224,14 @@ pub fn show_item_menu(hwnd: HWND, item: Option<&DockItem>) -> ContextAction {
             CMD_SETTINGS => ContextAction::OpenSettings,
             CMD_RESTORE_TASKBAR => ContextAction::RestoreTaskbar,
             CMD_SHOW_ALL_WINDOWS => ContextAction::ShowAllWindows,
+            CMD_EMPTY_TRASH => ContextAction::EmptyTrash,
+            x if (CMD_JUMP_BASE..CMD_JUMP_BASE + 16).contains(&x) => {
+                if let Some((t, a)) = jump_actions.get(x - CMD_JUMP_BASE) {
+                    ContextAction::LaunchCustom(t.clone(), a.clone())
+                } else {
+                    ContextAction::None
+                }
+            }
             x if (CMD_WINDOW_BASE..CMD_WINDOW_BASE + 12).contains(&x) => {
                 if let Some(app) = item {
                     if let Some(win) = app.windows.get(x - CMD_WINDOW_BASE) {

@@ -9,6 +9,7 @@ pub mod launchpad;
 pub mod magnification;
 pub mod menu_bar;
 pub mod notifications;
+pub mod quick_look;
 pub mod renderer;
 pub mod scratchpad;
 pub mod secondary_display;

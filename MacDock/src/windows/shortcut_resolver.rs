@@ -151,8 +151,8 @@ pub fn show_properties(hwnd: HWND, target: &str) {
     }
 }
 
-/// Returns `true` if the Windows Recycle Bin currently contains at least one item.
-pub fn is_recycle_bin_nonempty() -> bool {
+/// Returns `(item_count, total_bytes)` inside the Windows Recycle Bin.
+pub fn query_recycle_bin_stats() -> (u64, u64) {
     unsafe {
         let mut info = SHQUERYRBINFO {
             cbSize: std::mem::size_of::<SHQUERYRBINFO>() as u32,
@@ -160,10 +160,26 @@ pub fn is_recycle_bin_nonempty() -> bool {
             i64NumItems: 0,
         };
         if SHQueryRecycleBinW(PCWSTR::null(), &mut info).is_ok() {
-            info.i64NumItems > 0
+            (info.i64NumItems.max(0) as u64, info.i64Size.max(0) as u64)
         } else {
-            false
+            (0, 0)
         }
+    }
+}
+
+/// Returns `true` if the Windows Recycle Bin currently contains at least one item.
+pub fn is_recycle_bin_nonempty() -> bool {
+    query_recycle_bin_stats().0 > 0
+}
+
+/// Opens Windows' native confirmation prompt to empty the Recycle Bin cleanly.
+pub fn empty_recycle_bin(hwnd: HWND) -> bool {
+    extern "system" {
+        fn SHEmptyRecycleBinW(hwnd: HWND, root_path: PCWSTR, flags: u32) -> i32;
+    }
+    unsafe {
+        // Flags = 0 keeps Windows' standard confirmation + progress + sound.
+        SHEmptyRecycleBinW(hwnd, PCWSTR::null(), 0) == 0
     }
 }
 

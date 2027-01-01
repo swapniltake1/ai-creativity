@@ -562,7 +562,7 @@ impl Default for DockConfig {
             monitor: MonitorTarget::Primary,
             show_menu_bar: true,
             show_menubar_menus: true,
-            show_cpu_ram_in_menubar: true,
+            show_cpu_ram_in_menubar: false,
             show_menubar_wifi: true,
             show_menubar_battery: true,
             show_menubar_spotlight: true,

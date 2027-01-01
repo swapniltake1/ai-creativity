@@ -38,6 +38,7 @@ const IGNORED_CLASSES: &[&str] = &[
     "MacDockNotifyWindow",
     "MacDockScratchpadWindow",
     "MacDockWidgetWindow",
+    "MacDockQuickLookWindow",
     "MacDockLaunchpadWindow",
     "MacDockSettingsWindow",
 ];
@@ -576,5 +577,43 @@ pub fn snap_foreground_window(snap: WindowSnap) {
             nh.max(150),
             SWP_NOZORDER | SWP_SHOWWINDOW,
         );
+    }
+}
+
+/// Toggles Always-on-Top (`HWND_TOPMOST` / `HWND_NOTOPMOST`) on the current foreground window.
+/// Returns `Some((window_title, is_now_pinned))`, or `None` if no valid window is focused.
+pub fn toggle_foreground_always_on_top() -> Option<(String, bool)> {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        SetWindowPos, HWND_NOTOPMOST, HWND_TOPMOST, SWP_NOMOVE, SWP_NOSIZE, WS_EX_TOPMOST,
+    };
+    unsafe {
+        let hwnd = GetForegroundWindow();
+        if hwnd.0.is_null() {
+            return None;
+        }
+        let mut pid: u32 = 0;
+        GetWindowThreadProcessId(hwnd, Some(&mut pid));
+        if pid == 0 || pid == std::process::id() {
+            return None;
+        }
+        let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32;
+        let was_top = (ex & WS_EX_TOPMOST.0) != 0;
+        let target_z = if was_top {
+            HWND_NOTOPMOST
+        } else {
+            HWND_TOPMOST
+        };
+        if SetWindowPos(hwnd, target_z, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE).is_err() {
+            return None;
+        }
+        let len = GetWindowTextLengthW(hwnd);
+        let title = if len > 0 {
+            let mut buf = vec![0u16; len as usize + 1];
+            let n = GetWindowTextW(hwnd, &mut buf);
+            String::from_utf16_lossy(&buf[..n.max(0) as usize])
+        } else {
+            "Active Window".to_string()
+        };
+        Some((title, !was_top))
     }
 }

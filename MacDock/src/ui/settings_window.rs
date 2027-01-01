@@ -132,7 +132,6 @@ enum HitAction {
     // Menu Bar
     ToggleShowMenuBar,
     ToggleMbMenus,
-    ToggleMbCpuRam,
     ToggleMbWifi,
     ToggleMbBattery,
     ToggleMbSpotlight,
@@ -765,10 +764,6 @@ fn handle_hit(hwnd: HWND, state: &mut SettingsState, action: HitAction) {
         HitAction::ToggleMbMenus => {
             let mut cfg = state.config.lock().unwrap();
             cfg.show_menubar_menus = !cfg.show_menubar_menus;
-        }
-        HitAction::ToggleMbCpuRam => {
-            let mut cfg = state.config.lock().unwrap();
-            cfg.show_cpu_ram_in_menubar = !cfg.show_cpu_ram_in_menubar;
         }
         HitAction::ToggleMbWifi => {
             let mut cfg = state.config.lock().unwrap();
@@ -1824,11 +1819,6 @@ unsafe fn paint_settings(hwnd: HWND, state: &mut SettingsState) {
                     "Show File / Edit / View / Window / Help menus",
                     cfg.show_menubar_menus,
                     HitAction::ToggleMbMenus,
-                ),
-                (
-                    "Show live CPU & RAM chip (CPU % · GB)",
-                    cfg.show_cpu_ram_in_menubar,
-                    HitAction::ToggleMbCpuRam,
                 ),
                 (
                     "Show Wi-Fi icon",

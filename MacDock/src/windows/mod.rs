@@ -1,4 +1,5 @@
 pub mod appbar;
+pub mod audio_mixer;
 pub mod display_manager;
 pub mod icon_extractor;
 pub mod process_monitor;
