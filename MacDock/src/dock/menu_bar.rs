@@ -53,6 +53,8 @@ pub const MB_CMD_OPEN_WIFI: usize = 2011;
 pub const MB_CMD_OPEN_BATTERY: usize = 2012;
 pub const MB_CMD_OPEN_CALENDAR: usize = 2013;
 pub const MB_CMD_OPEN_SPOTLIGHT: usize = 2014;
+pub const MB_CMD_OPEN_NOTIFS: usize = 2015;
+pub const MB_CMD_OPEN_EXPOSE: usize = 2016;
 pub const MB_CMD_REPAINT: usize = 2099;
 
 const MENUBAR_CLASS: PCWSTR = w!("MacDockMenuBarWindow");
@@ -70,6 +72,7 @@ enum MenuZone {
     Battery,
     Wifi,
     Search,
+    Notifications,
     ControlCenter,
     Clock,
 }
@@ -100,6 +103,7 @@ pub struct MacMenuBar {
     visible: bool,
     active_app_name: String,
     status: SystemStatus,
+    unread_notifs: usize,
     _d2d: ID2D1Factory,
     _dwrite: IDWriteFactory,
     rt: ID2D1DCRenderTarget,
@@ -183,6 +187,7 @@ impl MacMenuBar {
                 visible: false,
                 active_app_name: "Finder".to_string(),
                 status: SystemStatus::capture(),
+                unread_notifs: 0,
                 _d2d: d2d,
                 _dwrite: dwrite,
                 rt,
@@ -218,6 +223,15 @@ impl MacMenuBar {
 
     pub fn set_status(&mut self, status: SystemStatus) {
         self.status = status;
+    }
+
+    pub fn set_unread_notifs(&mut self, count: usize) -> bool {
+        if self.unread_notifs != count {
+            self.unread_notifs = count;
+            true
+        } else {
+            false
+        }
     }
 
     pub fn sync_visibility(&mut self, show: bool, monitor: &MonitorInfo, cfg: &DockConfig) {
@@ -432,6 +446,16 @@ impl MacMenuBar {
             }
             draw_text(&self.rt, &clock_str, rx + 4.0, clk_w - 10.0, &self.fmt_clock, fg);
             items.push(HitItem { x0: rx, x1: rx + clk_w, zone: MenuZone::Clock });
+            rx -= 2.0;
+
+            // Right 1.5: Notification Center bell icon (with unread blue dot!).
+            let bl_w = 26.0;
+            rx -= bl_w;
+            if hover == Some(MenuZone::Notifications) {
+                self.draw_hover(rx, bl_w, hover_bg);
+            }
+            self.draw_bell_icon(rx + bl_w * 0.5, cy, fg, self.unread_notifs > 0);
+            items.push(HitItem { x0: rx, x1: rx + bl_w, zone: MenuZone::Notifications });
             rx -= 2.0;
 
             // Right 2: Iconic macOS Control Center double-toggle icon.
@@ -661,6 +685,49 @@ impl MacMenuBar {
         }
     }
 
+    unsafe fn draw_bell_icon(&self, cx: f32, cy: f32, fg: D2D1_COLOR_F, has_unread: bool) {
+        if let Ok(b) = self.rt.CreateSolidColorBrush(&fg, None) {
+            // Simple crisp bell dome + brim + clapper dot
+            self.rt.DrawEllipse(
+                &D2D1_ELLIPSE {
+                    point: D2D_POINT_2F { x: cx, y: cy - 1.2 },
+                    radiusX: 4.5,
+                    radiusY: 4.8,
+                },
+                &b,
+                1.35,
+                None,
+            );
+            self.rt.DrawLine(
+                D2D_POINT_2F { x: cx - 6.0, y: cy + 3.4 },
+                D2D_POINT_2F { x: cx + 6.0, y: cy + 3.4 },
+                &b,
+                1.4,
+                None,
+            );
+            self.rt.FillEllipse(
+                &D2D1_ELLIPSE {
+                    point: D2D_POINT_2F { x: cx, y: cy + 5.6 },
+                    radiusX: 1.5,
+                    radiusY: 1.5,
+                },
+                &b,
+            );
+        }
+        if has_unread {
+            if let Ok(dot) = self.rt.CreateSolidColorBrush(&color(0.20, 0.58, 1.0, 1.0), None) {
+                self.rt.FillEllipse(
+                    &D2D1_ELLIPSE {
+                        point: D2D_POINT_2F { x: cx + 5.2, y: cy - 5.2 },
+                        radiusX: 3.0,
+                        radiusY: 3.0,
+                    },
+                    &dot,
+                );
+            }
+        }
+    }
+
     unsafe fn draw_battery_icon(&self, x: f32, cy: f32, pct: u32, charging: bool, fg: D2D1_COLOR_F, is_dark: bool) {
         let bw = 21.0;
         let bh = 11.0;
@@ -833,6 +900,9 @@ unsafe extern "system" fn menubar_wndproc(
                         let packed = ((screen_y as isize) << 16) | ((right_px as isize) & 0xFFFF);
                         let _ = PostMessageW(ctx.dock_hwnd, WM_MACDOCK_MENUBAR_CMD, WPARAM(MB_CMD_OPEN_CALENDAR), LPARAM(packed));
                     }
+                    MenuZone::Notifications => {
+                        let _ = PostMessageW(ctx.dock_hwnd, WM_MACDOCK_MENUBAR_CMD, WPARAM(MB_CMD_OPEN_NOTIFS), LPARAM(0));
+                    }
                 }
             }
             LRESULT(0)
@@ -874,6 +944,9 @@ unsafe fn show_popup(hwnd: HWND, dock_hwnd: HWND, x: i32, y: i32, zone: MenuZone
             let _ = AppendMenuW(menu, MF_STRING, 24, w!("Select All (Ctrl+A)"));
             let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
             let _ = AppendMenuW(menu, MF_STRING, 26, w!("Find (Ctrl+F)"));
+            let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
+            let _ = AppendMenuW(menu, MF_STRING, 27, w!("Clipboard History (Win+V)"));
+            let _ = AppendMenuW(menu, MF_STRING, 28, w!("Emoji & Symbols (Win+.)"));
         }
         MenuZone::View => {
             let _ = AppendMenuW(menu, MF_STRING, 40, w!("Zoom In (Ctrl++)"));
@@ -886,16 +959,23 @@ unsafe fn show_popup(hwnd: HWND, dock_hwnd: HWND, x: i32, y: i32, zone: MenuZone
             let _ = AppendMenuW(menu, MF_STRING, MB_CMD_SETTINGS, w!("Customize Dock & Appearance..."));
         }
         MenuZone::Window => {
+            let _ = AppendMenuW(menu, MF_STRING, 50, w!("Mission Control / All Windows (Ctrl+Alt+W)"));
+            let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
             let _ = AppendMenuW(menu, MF_STRING, 33, w!("Minimize Active Window"));
             let _ = AppendMenuW(menu, MF_STRING, 34, w!("Maximize / Restore"));
             let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
-            let _ = AppendMenuW(menu, MF_STRING, 35, w!("Tile Window Left (Win+←)"));
-            let _ = AppendMenuW(menu, MF_STRING, 36, w!("Tile Window Right (Win+→)"));
+            let _ = AppendMenuW(menu, MF_STRING, 35, w!("Tile Left Half (Ctrl+Alt+←)"));
+            let _ = AppendMenuW(menu, MF_STRING, 36, w!("Tile Right Half (Ctrl+Alt+→)"));
+            let _ = AppendMenuW(menu, MF_STRING, 51, w!("Tile Top Half"));
+            let _ = AppendMenuW(menu, MF_STRING, 52, w!("Tile Bottom Half"));
+            let _ = AppendMenuW(menu, MF_STRING, 53, w!("Center Large (Ctrl+Alt+C)"));
+            let _ = AppendMenuW(menu, MF_STRING, 54, w!("Move to Next Monitor (Ctrl+Alt+N)"));
             let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
             let _ = AppendMenuW(menu, MF_STRING, 37, w!("Next Window (Alt+Tab)"));
             let _ = AppendMenuW(menu, MF_STRING, 30, w!("Show Desktop (Win+D)"));
             let _ = AppendMenuW(menu, MF_STRING, 31, w!("Task View (Win+Tab)"));
             let _ = AppendMenuW(menu, MF_STRING, 32, w!("Open Control Center"));
+            let _ = AppendMenuW(menu, MF_STRING, MB_CMD_OPEN_NOTIFS, w!("Notifications Center"));
         }
         MenuZone::Help => {
             let _ = AppendMenuW(menu, MF_STRING, MB_CMD_SETTINGS, w!("MacDock Settings..."));
@@ -933,6 +1013,8 @@ unsafe fn show_popup(hwnd: HWND, dock_hwnd: HWND, x: i32, y: i32, zone: MenuZone
         24 => system_status::send_ctrl_key(b'A'),
         25 => system_status::send_ctrl_key(b'Y'),
         26 => system_status::send_ctrl_key(b'F'),
+        27 => system_status::open_clipboard_history(),
+        28 => system_status::open_emoji_picker(),
         30 => system_status::send_win_key(b'D'),
         31 => system_status::open_task_view(),
         32 => {
@@ -940,14 +1022,21 @@ unsafe fn show_popup(hwnd: HWND, dock_hwnd: HWND, x: i32, y: i32, zone: MenuZone
         }
         33 => crate::windows::window_manager::minimize_foreground_window(),
         34 => crate::windows::window_manager::toggle_maximize_foreground_window(),
-        35 => system_status::send_win_key(0x25), // VK_LEFT
-        36 => system_status::send_win_key(0x27), // VK_RIGHT
+        35 => crate::windows::window_manager::snap_foreground_window(crate::windows::window_manager::WindowSnap::LeftHalf),
+        36 => crate::windows::window_manager::snap_foreground_window(crate::windows::window_manager::WindowSnap::RightHalf),
         37 => system_status::send_alt_tab(),
         40 => system_status::send_ctrl_key(0xBB), // VK_OEM_PLUS
         41 => system_status::send_ctrl_key(0xBD), // VK_OEM_MINUS
         42 => system_status::send_ctrl_key(b'0'),
         43 => system_status::send_vk(0x7A), // VK_F11
-        MB_CMD_SETTINGS | MB_CMD_TOGGLE_THEME | MB_CMD_RESTORE_TASKBAR | MB_CMD_QUIT => {
+        50 => {
+            let _ = PostMessageW(dock_hwnd, WM_MACDOCK_MENUBAR_CMD, WPARAM(MB_CMD_OPEN_EXPOSE), LPARAM(0));
+        }
+        51 => crate::windows::window_manager::snap_foreground_window(crate::windows::window_manager::WindowSnap::TopHalf),
+        52 => crate::windows::window_manager::snap_foreground_window(crate::windows::window_manager::WindowSnap::BottomHalf),
+        53 => crate::windows::window_manager::snap_foreground_window(crate::windows::window_manager::WindowSnap::CenterLarge),
+        54 => crate::windows::window_manager::snap_foreground_window(crate::windows::window_manager::WindowSnap::NextMonitor),
+        MB_CMD_OPEN_NOTIFS | MB_CMD_SETTINGS | MB_CMD_TOGGLE_THEME | MB_CMD_RESTORE_TASKBAR | MB_CMD_QUIT => {
             let _ = PostMessageW(dock_hwnd, WM_MACDOCK_MENUBAR_CMD, WPARAM(cmd), LPARAM(0));
         }
         _ => {}

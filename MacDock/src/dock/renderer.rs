@@ -988,6 +988,42 @@ impl DockRenderer {
                 }
             }
 
+            // Classic macOS multi-window count badge (2, 3, ...) on top-right when an app has multiple windows.
+            if item.windows.len() > 1 {
+                let badge_txt = if item.windows.len() > 9 { "9+".to_string() } else { item.windows.len().to_string() };
+                let br = (slot.size * 0.21).clamp(7.5, 10.5);
+                let bcx = dst.right - br * 0.55;
+                let bcy = dst.top + br * 0.55;
+                if let Ok(bgb) = self.rt.CreateSolidColorBrush(&color(0.94, 0.28, 0.26, 0.98), None) {
+                    self.rt.FillEllipse(&windows::Win32::Graphics::Direct2D::D2D1_ELLIPSE {
+                        point: D2D_POINT_2F { x: bcx, y: bcy },
+                        radiusX: br,
+                        radiusY: br,
+                    }, &bgb);
+                }
+                if let Ok(wb) = self.rt.CreateSolidColorBrush(&color(1.0, 1.0, 1.0, 1.0), None) {
+                    self.rt.DrawEllipse(&windows::Win32::Graphics::Direct2D::D2D1_ELLIPSE {
+                        point: D2D_POINT_2F { x: bcx, y: bcy },
+                        radiusX: br,
+                        radiusY: br,
+                    }, &wb, 1.1, None);
+                    let wide: Vec<u16> = badge_txt.encode_utf16().collect();
+                    self.rt.DrawText(
+                        &wide,
+                        &self.status_pct_format,
+                        &D2D_RECT_F {
+                            left: bcx - br,
+                            top: bcy - br,
+                            right: bcx + br,
+                            bottom: bcy + br,
+                        },
+                        &wb,
+                        D2D1_DRAW_TEXT_OPTIONS_CLIP,
+                        windows::Win32::Graphics::DirectWrite::DWRITE_MEASURING_MODE_NATURAL,
+                    );
+                }
+            }
+
             // Classic macOS circular running dot tucked neatly beneath each icon.
             if config.show_running_indicators && item.is_running {
                 let (dot_w, dot_h, dot_alpha) = if item.is_active {

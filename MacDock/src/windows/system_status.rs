@@ -505,8 +505,38 @@ pub fn send_win_key(key: u8) {
     send_win_chord(VIRTUAL_KEY(key as u16));
 }
 
+pub fn open_clipboard_history() {
+    send_win_chord(VIRTUAL_KEY(b'V' as u16));
+}
+
+pub fn open_emoji_picker() {
+    send_win_chord(VIRTUAL_KEY(0xBE)); // VK_OEM_PERIOD (Win+.)
+}
+
+pub fn lock_workstation() {
+    let _ = std::process::Command::new("rundll32.exe")
+        .args(["user32.dll,LockWorkStation"])
+        .spawn();
+}
+
 pub fn open_task_view() {
     send_win_chord(VIRTUAL_KEY(0x09));
+}
+
+/// Copies a plain UTF-8 string to the Windows clipboard via `clip.exe` (zero unsafe GlobalAlloc boilerplate).
+pub fn copy_text_to_clipboard(text: &str) {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+    if let Ok(mut child) = Command::new("cmd")
+        .args(["/C", "clip"])
+        .stdin(Stdio::piped())
+        .spawn()
+    {
+        if let Some(mut stdin) = child.stdin.take() {
+            let _ = stdin.write_all(text.as_bytes());
+        }
+        let _ = child.wait();
+    }
 }
 
 pub fn send_ctrl_key(key: u8) {

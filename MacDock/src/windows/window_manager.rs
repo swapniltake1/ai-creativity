@@ -34,6 +34,8 @@ const IGNORED_CLASSES: &[&str] = &[
     "MacDockMacPopoverWindow",
     "MacDockDownloadsWindow",
     "MacDockPreviewWindow",
+    "MacDockExposeWindow",
+    "MacDockNotifyWindow",
     "MacDockLaunchpadWindow",
     "MacDockSettingsWindow",
 ];
@@ -467,5 +469,77 @@ pub fn toggle_maximize_foreground_window() {
         } else {
             let _ = ShowWindow(fg, SW_MAXIMIZE);
         }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WindowSnap {
+    LeftHalf,
+    RightHalf,
+    TopHalf,
+    BottomHalf,
+    CenterLarge,
+    NextMonitor,
+}
+
+/// Tiles or moves the foreground window cleanly inside the monitor's exact `work_area`
+/// (respecting MacDock's Menu Bar and Dock reservations).
+pub fn snap_foreground_window(snap: WindowSnap) {
+    use windows::Win32::UI::WindowsAndMessaging::{SetWindowPos, SWP_NOZORDER, SWP_SHOWWINDOW};
+    let monitors = crate::windows::display_manager::enumerate_monitors();
+    if monitors.is_empty() {
+        return;
+    }
+    unsafe {
+        let fg = GetForegroundWindow();
+        if fg.0.is_null() {
+            return;
+        }
+        let mut pid: u32 = 0;
+        GetWindowThreadProcessId(fg, Some(&mut pid));
+        if pid == 0 || pid == std::process::id() {
+            return;
+        }
+        let mut cur_r = RECT::default();
+        if GetWindowRect(fg, &mut cur_r).is_err() {
+            return;
+        }
+        let cx = (cur_r.left + cur_r.right) / 2;
+        let cy = (cur_r.top + cur_r.bottom) / 2;
+        let cur_idx = monitors
+            .iter()
+            .position(|m| cx >= m.bounds.left && cx < m.bounds.right && cy >= m.bounds.top && cy < m.bounds.bottom)
+            .unwrap_or(0);
+
+        let target_mon = if snap == WindowSnap::NextMonitor && monitors.len() > 1 {
+            &monitors[(cur_idx + 1) % monitors.len()]
+        } else {
+            &monitors[cur_idx]
+        };
+
+        let wa = target_mon.work_area;
+        let w = wa.width();
+        let h = wa.height();
+        let (nx, ny, nw, nh) = match snap {
+            WindowSnap::LeftHalf => (wa.left, wa.top, w / 2, h),
+            WindowSnap::RightHalf => (wa.left + w / 2, wa.top, w - w / 2, h),
+            WindowSnap::TopHalf => (wa.left, wa.top, w, h / 2),
+            WindowSnap::BottomHalf => (wa.left, wa.top + h / 2, w, h - h / 2),
+            WindowSnap::CenterLarge => {
+                let nw = (w as f32 * 0.80) as i32;
+                let nh = (h as f32 * 0.86) as i32;
+                (wa.left + (w - nw) / 2, wa.top + (h - nh) / 2, nw, nh)
+            }
+            WindowSnap::NextMonitor => {
+                let nw = (w as f32 * 0.82) as i32;
+                let nh = (h as f32 * 0.86) as i32;
+                (wa.left + (w - nw) / 2, wa.top + (h - nh) / 2, nw, nh)
+            }
+        };
+
+        if IsZoomed(fg).as_bool() || IsIconic(fg).as_bool() {
+            let _ = ShowWindow(fg, SW_RESTORE);
+        }
+        let _ = SetWindowPos(fg, None, nx, ny, nw.max(200), nh.max(150), SWP_NOZORDER | SWP_SHOWWINDOW);
     }
 }

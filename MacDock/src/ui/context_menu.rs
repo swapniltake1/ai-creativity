@@ -13,6 +13,7 @@ pub enum ContextAction {
     Open,
     NewWindow,
     ActivateWindow(isize),
+    ShowAllWindows,
     Pin,
     Unpin,
     OpenFileLocation,
@@ -33,6 +34,7 @@ const CMD_CLOSE_WINDOW: usize = 16;
 const CMD_QUIT_APP: usize = 17;
 const CMD_SETTINGS: usize = 18;
 const CMD_RESTORE_TASKBAR: usize = 19;
+const CMD_SHOW_ALL_WINDOWS: usize = 20;
 const CMD_WINDOW_BASE: usize = 100;
 
 /// Displays the macOS-inspired right-click context menu for a Dock icon or empty shelf space.
@@ -51,6 +53,7 @@ pub fn show_item_menu(hwnd: HWND, item: Option<&DockItem>) -> ContextAction {
                     let label = HSTRING::from(format!("{}{}", prefix, short));
                     let _ = AppendMenuW(menu, MF_STRING, CMD_WINDOW_BASE + idx, PCWSTR(label.as_ptr()));
                 }
+                let _ = AppendMenuW(menu, MF_STRING, CMD_SHOW_ALL_WINDOWS, w!("Show All Windows (Exposé)"));
                 let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
             }
 
@@ -118,6 +121,7 @@ pub fn show_item_menu(hwnd: HWND, item: Option<&DockItem>) -> ContextAction {
             CMD_QUIT_APP => ContextAction::QuitApp,
             CMD_SETTINGS => ContextAction::OpenSettings,
             CMD_RESTORE_TASKBAR => ContextAction::RestoreTaskbar,
+            CMD_SHOW_ALL_WINDOWS => ContextAction::ShowAllWindows,
             x if x >= CMD_WINDOW_BASE && x < CMD_WINDOW_BASE + 12 => {
                 if let Some(app) = item {
                     if let Some(win) = app.windows.get(x - CMD_WINDOW_BASE) {

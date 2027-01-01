@@ -26,19 +26,25 @@ use crate::core::dock_manager::{
 use crate::core::settings;
 use crate::dock::animation::DockAnimator;
 use crate::dock::control_center::{
-    MacPopover, PopoverKind, POP_CMD_OPEN_SETTINGS, POP_CMD_RESTORE_TASKBAR, POP_CMD_TOGGLE_THEME,
+    MacPopover, PopoverKind, POP_CMD_COPY_NOTIFY, POP_CMD_OPEN_EXPOSE, POP_CMD_OPEN_NOTIFS,
+    POP_CMD_OPEN_SETTINGS, POP_CMD_RESTORE_TASKBAR, POP_CMD_SYNC_DND, POP_CMD_TOGGLE_THEME,
     WM_MACDOCK_POPOVER_CMD,
 };
 use crate::dock::downloads_stack::DownloadsStack;
+use crate::dock::expose::ExposeOverlay;
 use crate::dock::interactions::DockInteractionState;
 use crate::dock::launchpad::MacLaunchpad;
 use crate::dock::magnification::{
     apply_drag_preview, compute_layout, hit_test_bar_zone, hit_test_icon, BarAction, DockLayout,
 };
 use crate::dock::menu_bar::{
-    MacMenuBar, MB_CMD_OPEN_BATTERY, MB_CMD_OPEN_CALENDAR, MB_CMD_OPEN_CC, MB_CMD_OPEN_SPOTLIGHT,
-    MB_CMD_OPEN_WIFI, MB_CMD_QUIT, MB_CMD_REPAINT, MB_CMD_RESTORE_TASKBAR, MB_CMD_SETTINGS,
-    MB_CMD_TOGGLE_THEME, WM_MACDOCK_MENUBAR_APPBAR, WM_MACDOCK_MENUBAR_CMD,
+    MacMenuBar, MB_CMD_OPEN_BATTERY, MB_CMD_OPEN_CALENDAR, MB_CMD_OPEN_CC, MB_CMD_OPEN_EXPOSE,
+    MB_CMD_OPEN_NOTIFS, MB_CMD_OPEN_SPOTLIGHT, MB_CMD_OPEN_WIFI, MB_CMD_QUIT, MB_CMD_REPAINT,
+    MB_CMD_RESTORE_TASKBAR, MB_CMD_SETTINGS, MB_CMD_TOGGLE_THEME, WM_MACDOCK_MENUBAR_APPBAR,
+    WM_MACDOCK_MENUBAR_CMD,
+};
+use crate::dock::notifications::{
+    diff_notifications, latest_download_marker, NoticeKind, NotificationManager, SystemSnapshot,
 };
 use crate::dock::renderer::{is_dark_theme, DockRenderer};
 use crate::dock::window_preview::WindowPreviewStrip;
@@ -83,6 +89,11 @@ const TIMER_APPBAR_SETTLE: usize = 5;
 const HOTKEY_SPOTLIGHT: i32 = 1; // Alt+Space
 const HOTKEY_TOGGLE_MODE: i32 = 2; // Ctrl+Alt+M
 const HOTKEY_RESTORE_TASKBAR: i32 = 3; // Ctrl+Alt+R
+const HOTKEY_EXPOSE: i32 = 4; // Ctrl+Alt+W
+const HOTKEY_TILE_LEFT: i32 = 5; // Ctrl+Alt+Left
+const HOTKEY_TILE_RIGHT: i32 = 6; // Ctrl+Alt+Right
+const HOTKEY_CENTER: i32 = 7; // Ctrl+Alt+C
+const HOTKEY_NEXT_MON: i32 = 8; // Ctrl+Alt+N
 const WM_HOTKEY_MSG: u32 = 0x0312;
 
 const WM_IPC_OPEN_SETTINGS: &str = "MacDock_IPC_OpenSettings_v1";
@@ -162,6 +173,9 @@ struct DockAppState {
     launchpad: Option<MacLaunchpad>,
     downloads_stack: Option<DownloadsStack>,
     preview_strip: Option<WindowPreviewStrip>,
+    notifications: Option<NotificationManager>,
+    expose: Option<ExposeOverlay>,
+    last_sys_snap: SystemSnapshot,
     extra_displays: Vec<ExtraDisplay>,
     appbar: DockAppBar,
     system_status: SystemStatus,
@@ -234,6 +248,9 @@ impl DockAppState {
             launchpad: None,
             downloads_stack: None,
             preview_strip: None,
+            notifications: None,
+            expose: None,
+            last_sys_snap: SystemSnapshot::default(),
             extra_displays: Vec::new(),
             appbar: DockAppBar::new(hwnd),
             system_status: SystemStatus::capture(),
@@ -738,6 +755,15 @@ impl DockAppState {
             ContextAction::ActivateWindow(hwnd_val) => {
                 window_manager::activate_window(hwnd_val);
             }
+            ContextAction::ShowAllWindows => {
+                let cfg = self.config.lock().unwrap().clone();
+                let wins = item_opt
+                    .filter(|it| it.windows.len() > 1)
+                    .map(|it| it.windows.clone());
+                if let Some(ex) = &self.expose {
+                    ex.toggle(&self.active_monitor, &cfg, wins);
+                }
+            }
             ContextAction::Pin => {
                 if let Some(item) = item_opt {
                     let changed = {
@@ -952,6 +978,18 @@ pub fn run(open_settings_on_start: bool, is_startup_launch: bool) -> i32 {
         state.launchpad = MacLaunchpad::new();
         state.downloads_stack = DownloadsStack::new();
         state.preview_strip = WindowPreviewStrip::new();
+        state.notifications = NotificationManager::new();
+        state.expose = ExposeOverlay::new();
+        let init_st = SystemStatus::capture();
+        state.last_sys_snap = SystemSnapshot {
+            wifi_connected: init_st.wifi_connected,
+            wifi_ssid: init_st.wifi_ssid.clone(),
+            battery_pct: init_st.battery_percent,
+            battery_charging: init_st.battery_charging,
+            volume_muted: init_st.volume_muted,
+            monitor_count: state.monitors.len(),
+            latest_download: latest_download_marker(),
+        };
         state.sync_menu_bar(&cfg_snap);
         state.status_pill = StatusTrayPill::new(hwnd);
         state.sync_status_pill(&cfg_snap);
@@ -964,6 +1002,11 @@ pub fn run(open_settings_on_start: bool, is_startup_launch: bool) -> i32 {
         let _ = RegisterHotKey(hwnd, HOTKEY_SPOTLIGHT, MOD_ALT | MOD_NOREPEAT, 0x20); // Alt+Space
         let _ = RegisterHotKey(hwnd, HOTKEY_TOGGLE_MODE, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, b'M' as u32);
         let _ = RegisterHotKey(hwnd, HOTKEY_RESTORE_TASKBAR, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, b'R' as u32);
+        let _ = RegisterHotKey(hwnd, HOTKEY_EXPOSE, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, b'W' as u32);
+        let _ = RegisterHotKey(hwnd, HOTKEY_TILE_LEFT, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 0x25); // Left
+        let _ = RegisterHotKey(hwnd, HOTKEY_TILE_RIGHT, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 0x27); // Right
+        let _ = RegisterHotKey(hwnd, HOTKEY_CENTER, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, b'C' as u32);
+        let _ = RegisterHotKey(hwnd, HOTKEY_NEXT_MON, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, b'N' as u32);
 
         // Initial render & show.
         state.render_frame();
@@ -1227,7 +1270,28 @@ unsafe extern "system" fn dock_wndproc(
                         }
                     }
                     let next = SystemStatus::capture();
-                    if next != state.system_status || theme_or_clock_changed {
+                    let cur_snap = SystemSnapshot {
+                        wifi_connected: next.wifi_connected,
+                        wifi_ssid: next.wifi_ssid.clone(),
+                        battery_pct: next.battery_percent,
+                        battery_charging: next.battery_charging,
+                        volume_muted: next.volume_muted,
+                        monitor_count: state.monitors.len(),
+                        latest_download: latest_download_marker(),
+                    };
+                    let events = diff_notifications(&state.last_sys_snap, &cur_snap);
+                    state.last_sys_snap = cur_snap;
+                    let mut unread_changed = false;
+                    if let Some(notif) = &state.notifications {
+                        for (title, body, kind, act) in events {
+                            notif.push(title, body, kind, act, &state.active_monitor, &cfg);
+                        }
+                        let unread = notif.unread_count();
+                        if let Some(mb) = &mut state.menu_bar {
+                            unread_changed = mb.set_unread_notifs(unread);
+                        }
+                    }
+                    if next != state.system_status || theme_or_clock_changed || unread_changed {
                         state.system_status = next.clone();
                         if let Some(mb) = &mut state.menu_bar {
                             if mb.is_visible() {
@@ -1323,6 +1387,34 @@ unsafe extern "system" fn dock_wndproc(
         WM_MACDOCK_POPOVER_CMD => {
             match wparam.0 {
                 POP_CMD_OPEN_SETTINGS => state.open_settings(),
+                POP_CMD_OPEN_EXPOSE => {
+                    let cfg = state.config.lock().unwrap().clone();
+                    if let Some(ex) = &state.expose {
+                        ex.toggle(&state.active_monitor, &cfg, None);
+                    }
+                }
+                POP_CMD_OPEN_NOTIFS => {
+                    let cfg = state.config.lock().unwrap().clone();
+                    if let Some(notif) = &state.notifications {
+                        notif.toggle_center(&state.active_monitor, &cfg);
+                        if let Some(mb) = &mut state.menu_bar {
+                            if mb.set_unread_notifs(notif.unread_count()) && mb.is_visible() {
+                                mb.render(&state.active_monitor, &cfg);
+                            }
+                        }
+                    }
+                }
+                POP_CMD_COPY_NOTIFY => {
+                    let cfg = state.config.lock().unwrap().clone();
+                    if let Some(notif) = &state.notifications {
+                        notif.push("Copied to Clipboard", "Calculator result copied", NoticeKind::Info, None, &state.active_monitor, &cfg);
+                    }
+                }
+                POP_CMD_SYNC_DND => {
+                    if let Some(notif) = &state.notifications {
+                        notif.set_dnd(lparam.0 != 0);
+                    }
+                }
                 POP_CMD_TOGGLE_THEME => {
                     let mut cfg = state.config.lock().unwrap();
                     cfg.theme = match cfg.theme {
@@ -1392,6 +1484,19 @@ unsafe extern "system" fn dock_wndproc(
             } else if cmd == MB_CMD_OPEN_SPOTLIGHT {
                 if let Some(pop) = &state.popover {
                     pop.toggle(PopoverKind::Spotlight, 0, 0, &target_mon, &cfg);
+                }
+            } else if cmd == MB_CMD_OPEN_NOTIFS {
+                if let Some(notif) = &state.notifications {
+                    notif.toggle_center(&state.active_monitor, &cfg);
+                    if let Some(mb) = &mut state.menu_bar {
+                        if mb.set_unread_notifs(notif.unread_count()) && mb.is_visible() {
+                            mb.render(&state.active_monitor, &cfg);
+                        }
+                    }
+                }
+            } else if cmd == MB_CMD_OPEN_EXPOSE {
+                if let Some(ex) = &state.expose {
+                    ex.toggle(&state.active_monitor, &cfg, None);
                 }
             } else if cmd == MB_CMD_SETTINGS {
                 state.open_settings();
@@ -1687,6 +1792,18 @@ unsafe extern "system" fn dock_wndproc(
                 drop(c);
                 let _ = configuration::save_config(&snap);
                 state.apply_config_change();
+            } else if id == HOTKEY_EXPOSE {
+                if let Some(ex) = &state.expose {
+                    ex.toggle(&state.active_monitor, &cfg, None);
+                }
+            } else if id == HOTKEY_TILE_LEFT {
+                window_manager::snap_foreground_window(window_manager::WindowSnap::LeftHalf);
+            } else if id == HOTKEY_TILE_RIGHT {
+                window_manager::snap_foreground_window(window_manager::WindowSnap::RightHalf);
+            } else if id == HOTKEY_CENTER {
+                window_manager::snap_foreground_window(window_manager::WindowSnap::CenterLarge);
+            } else if id == HOTKEY_NEXT_MON {
+                window_manager::snap_foreground_window(window_manager::WindowSnap::NextMonitor);
             } else if id == HOTKEY_RESTORE_TASKBAR {
                 state.config.lock().unwrap().taskbar_mode = TaskbarMode::Coexist;
                 let snap = state.config.lock().unwrap().clone();
@@ -1706,6 +1823,11 @@ unsafe extern "system" fn dock_wndproc(
             let _ = UnregisterHotKey(hwnd, HOTKEY_SPOTLIGHT);
             let _ = UnregisterHotKey(hwnd, HOTKEY_TOGGLE_MODE);
             let _ = UnregisterHotKey(hwnd, HOTKEY_RESTORE_TASKBAR);
+            let _ = UnregisterHotKey(hwnd, HOTKEY_EXPOSE);
+            let _ = UnregisterHotKey(hwnd, HOTKEY_TILE_LEFT);
+            let _ = UnregisterHotKey(hwnd, HOTKEY_TILE_RIGHT);
+            let _ = UnregisterHotKey(hwnd, HOTKEY_CENTER);
+            let _ = UnregisterHotKey(hwnd, HOTKEY_NEXT_MON);
             set_suppress_native_taskbar(false);
             state.extra_displays.clear();
             let _ = KillTimer(hwnd, TIMER_ANIMATION);

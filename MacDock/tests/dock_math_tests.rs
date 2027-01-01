@@ -225,3 +225,37 @@ fn drag_preview_shifts_neighboring_icons() {
     assert!(layout.slots[1].x < b_before, "middle icon should slide left when dragging index 0 right");
     assert!(layout.slots[0].x > b_before, "dragged icon should follow pointer delta");
 }
+
+#[test]
+fn spotlight_math_evaluator_handles_precedence_and_parens() {
+    use macdock::dock::control_center::eval_math_expr;
+    assert_eq!(eval_math_expr("25*14+10"), Some(360.0));
+    assert_eq!(eval_math_expr("(100 + 20) / 4"), Some(30.0));
+    assert_eq!(eval_math_expr("12 / 0"), None);
+    assert_eq!(eval_math_expr("chrome"), None);
+}
+
+#[test]
+fn notification_diff_detects_wifi_battery_audio_and_monitor_changes() {
+    use macdock::dock::notifications::{diff_notifications, SystemSnapshot};
+    let prev = SystemSnapshot {
+        wifi_connected: false,
+        wifi_ssid: String::new(),
+        battery_pct: Some(25),
+        battery_charging: false,
+        volume_muted: false,
+        monitor_count: 1,
+        latest_download: None,
+    };
+    let cur = SystemSnapshot {
+        wifi_connected: true,
+        wifi_ssid: "Home_5G".to_string(),
+        battery_pct: Some(18),
+        battery_charging: false,
+        volume_muted: true,
+        monitor_count: 2,
+        latest_download: None,
+    };
+    let events = diff_notifications(&prev, &cur);
+    assert_eq!(events.len(), 4, "should detect Wi-Fi, Low Battery, Mute, and Monitor connect");
+}

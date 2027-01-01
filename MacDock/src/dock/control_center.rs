@@ -44,6 +44,10 @@ pub const WM_MACDOCK_POPOVER_CMD: u32 = WM_APP + 80;
 pub const POP_CMD_OPEN_SETTINGS: usize = 3001;
 pub const POP_CMD_RESTORE_TASKBAR: usize = 3002;
 pub const POP_CMD_TOGGLE_THEME: usize = 3003;
+pub const POP_CMD_OPEN_EXPOSE: usize = 3004;
+pub const POP_CMD_OPEN_NOTIFS: usize = 3005;
+pub const POP_CMD_COPY_NOTIFY: usize = 3006;
+pub const POP_CMD_SYNC_DND: usize = 3007;
 
 const POPOVER_CLASS: PCWSTR = w!("MacDockMacPopoverWindow");
 const SHADOW_PAD: f32 = 16.0;
@@ -285,7 +289,7 @@ impl MacPopover {
             st.visible = true;
             paint_popover(self.hwnd, st);
             let _ = ShowWindow(self.hwnd, SW_SHOW);
-            let _ = SetForegroundWindow(self.hwnd);
+            force_focus_hwnd(self.hwnd);
         }
     }
 
@@ -329,35 +333,165 @@ fn popover_size_dip(kind: PopoverKind, st: &PopoverState) -> (f32, f32) {
         PopoverKind::Battery => (272.0, 166.0),
         PopoverKind::Calendar => (284.0, 296.0),
         PopoverKind::Spotlight => {
-            let shown = filtered_spotlight(st).len().min(6) as f32;
+            let shown = filtered_spotlight(st).len().min(8) as f32;
             let extra = if shown > 0.0 { 10.0 + shown * 46.0 } else { 0.0 };
-            (540.0, 58.0 + extra)
+            (580.0, 58.0 + extra)
         }
     }
 }
 
-fn filtered_spotlight(st: &PopoverState) -> Vec<SpotlightEntry> {
-    let q = st.query.trim().to_ascii_lowercase();
-    if q.is_empty() {
-        st.all_entries.iter().take(6).cloned().collect()
-    } else {
-        st.all_entries
-            .iter()
-            .filter(|e| {
-                e.name.to_ascii_lowercase().contains(&q)
-                    || e.subtitle.to_ascii_lowercase().contains(&q)
-            })
-            .take(6)
-            .cloned()
-            .collect()
+/// Safe, pure-Rust recursive-descent arithmetic evaluator for instant Spotlight math (`+ - * / ( )`).
+pub fn eval_math_expr(expr: &str) -> Option<f64> {
+    let clean: String = expr.chars().filter(|c| !c.is_whitespace()).collect();
+    if clean.is_empty() || !clean.chars().any(|c| "+-*/".contains(c)) {
+        return None;
     }
+    if !clean.chars().all(|c| c.is_ascii_digit() || ".+-*/()".contains(c)) {
+        return None;
+    }
+    struct Parser<'a> { s: &'a [u8], i: usize }
+    impl<'a> Parser<'a> {
+        fn parse_expr(&mut self) -> Option<f64> {
+            let mut v = self.parse_term()?;
+            while self.i < self.s.len() {
+                match self.s[self.i] {
+                    b'+' => { self.i += 1; v += self.parse_term()?; }
+                    b'-' => { self.i += 1; v -= self.parse_term()?; }
+                    _ => break,
+                }
+            }
+            Some(v)
+        }
+        fn parse_term(&mut self) -> Option<f64> {
+            let mut v = self.parse_factor()?;
+            while self.i < self.s.len() {
+                match self.s[self.i] {
+                    b'*' => { self.i += 1; v *= self.parse_factor()?; }
+                    b'/' => {
+                        self.i += 1;
+                        let d = self.parse_factor()?;
+                        if d == 0.0 { return None; }
+                        v /= d;
+                    }
+                    _ => break,
+                }
+            }
+            Some(v)
+        }
+        fn parse_factor(&mut self) -> Option<f64> {
+            if self.i >= self.s.len() { return None; }
+            if self.s[self.i] == b'(' {
+                self.i += 1;
+                let v = self.parse_expr()?;
+                if self.i < self.s.len() && self.s[self.i] == b')' { self.i += 1; Some(v) } else { None }
+            } else if self.s[self.i] == b'-' {
+                self.i += 1;
+                Some(-self.parse_factor()?)
+            } else {
+                let start = self.i;
+                while self.i < self.s.len() && (self.s[self.i].is_ascii_digit() || self.s[self.i] == b'.') {
+                    self.i += 1;
+                }
+                if self.i == start { return None; }
+                std::str::from_utf8(&self.s[start..self.i]).ok()?.parse::<f64>().ok()
+            }
+        }
+    }
+    let mut p = Parser { s: clean.as_bytes(), i: 0 };
+    let val = p.parse_expr()?;
+    if p.i == p.s.len() && val.is_finite() { Some(val) } else { None }
+}
+
+fn filtered_spotlight(st: &PopoverState) -> Vec<SpotlightEntry> {
+    let raw = st.query.trim();
+    let q = raw.to_ascii_lowercase();
+    if q.is_empty() {
+        return st.all_entries.iter().take(8).cloned().collect();
+    }
+
+    let mut scored: Vec<(i32, SpotlightEntry)> = Vec::new();
+
+    // 1. Instant Calculator result at top!
+    if let Some(val) = eval_math_expr(raw) {
+        let formatted = if (val - val.round()).abs() < 1e-9 {
+            format!("{}", val.round() as i64)
+        } else {
+            format!("{:.4}", val).trim_end_matches('0').trim_end_matches('.').to_string()
+        };
+        scored.push((
+            1000,
+            SpotlightEntry {
+                name: format!("= {}", formatted),
+                subtitle: "Calculator • Press Enter to copy answer".to_string(),
+                target: format!("macdock:copy:{}", formatted),
+                args: String::new(),
+            },
+        ));
+    }
+
+    // 2. Smart ranked match across open windows, pinned apps, Start Menu, downloads, and commands.
+    for e in &st.all_entries {
+        let nl = e.name.to_ascii_lowercase();
+        let sl = e.subtitle.to_ascii_lowercase();
+        let score = if nl == q {
+            500
+        } else if nl.starts_with(&q) {
+            400
+        } else if nl.split_whitespace().any(|w| w.starts_with(&q)) {
+            300
+        } else if nl.contains(&q) {
+            200
+        } else if sl.contains(&q) {
+            100
+        } else {
+            0
+        };
+        if score > 0 {
+            let bonus = if sl.starts_with("Open Window") { 40 } else if sl == "Application" { 20 } else { 0 };
+            scored.push((score + bonus, e.clone()));
+        }
+    }
+
+    scored.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.name.len().cmp(&b.1.name.len())));
+    let mut results: Vec<SpotlightEntry> = scored.into_iter().take(7).map(|(_, e)| e).collect();
+
+    // 3. Always offer Web Search fallback at bottom so Enter never does nothing.
+    let encoded: String = raw
+        .bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' => (b as char).to_string(),
+            b' ' => "+".to_string(),
+            _ => format!("%{:02X}", b),
+        })
+        .collect();
+    results.push(SpotlightEntry {
+        name: format!("Search Google for \"{}\"", raw),
+        subtitle: "Web Search • Opens in your default browser".to_string(),
+        target: format!("https://www.google.com/search?q={}", encoded),
+        args: String::new(),
+    });
+    results.truncate(8);
+    results
 }
 
 fn build_spotlight_catalog(cfg: &DockConfig) -> Vec<SpotlightEntry> {
     let mut out = Vec::new();
     let mut seen = std::collections::HashSet::new();
 
-    // Pinned apps first
+    // 1. Live open windows (instant multi-window switcher!)
+    for win in crate::windows::window_manager::enumerate_app_windows().into_iter().take(40) {
+        let key = format!("win:{}", win.hwnd);
+        if seen.insert(key) {
+            out.push(SpotlightEntry {
+                name: win.title,
+                subtitle: "Open Window • Click or Enter to switch".to_string(),
+                target: format!("macdock:hwnd:{}", win.hwnd),
+                args: String::new(),
+            });
+        }
+    }
+
+    // 2. Pinned apps
     for p in &cfg.pinned_apps {
         let key = p.name.to_ascii_lowercase();
         if seen.insert(key) {
@@ -370,15 +504,26 @@ fn build_spotlight_catalog(cfg: &DockConfig) -> Vec<SpotlightEntry> {
         }
     }
 
-    // Quick macOS system actions
+    // 3. Rich Quick MacDock & Windows System Commands
     let quick = [
-        ("MacDock Settings", "Customize Dock, Menu Bar & Theme", "macdock:settings"),
+        ("Mission Control (All Windows)", "View & switch all open windows (Ctrl+Alt+W)", "macdock:expose"),
+        ("Notifications Center", "View recent MacDock alerts & Win+N", "macdock:notifs"),
+        ("Clipboard History", "Open Windows clipboard history (Win+V)", "macdock:clipboard"),
+        ("Emoji Picker", "Insert emoji & symbols (Win+.)", "macdock:emoji"),
+        ("Toggle Light / Dark Theme", "Switch MacDock appearance immediately", "macdock:theme"),
+        ("MacDock Settings", "Customize Dock, Menu Bar & Multi-Monitor", "macdock:settings"),
+        ("Restore Windows Taskbar", "MacDock Recovery (Ctrl+Alt+R)", "macdock:restore"),
+        ("Downloads Folder", "Open your Downloads folder", "shell:Downloads"),
+        ("Task Manager", "Monitor CPU, RAM & running apps", "taskmgr.exe"),
+        ("Control Panel", "Classic Windows Control Panel", "control.exe"),
+        ("Lock Screen", "Lock Windows immediately", "macdock:lock"),
         ("Wi-Fi Settings", "System Settings › Network", "ms-settings:network-wifi"),
         ("Bluetooth Settings", "System Settings › Bluetooth", "ms-settings:bluetooth"),
         ("Display Settings", "System Settings › Display", "ms-settings:display"),
         ("Sound Settings", "System Settings › Sound", "ms-settings:sound"),
         ("Battery Settings", "System Settings › Power & Battery", "ms-settings:powersleep"),
-        ("Restore Windows Taskbar", "MacDock Recovery", "macdock:restore"),
+        ("Apps & Features", "Installed Windows applications", "ms-settings:appsfeatures"),
+        ("Windows Update", "Check for system updates", "ms-settings:windowsupdate"),
     ];
     for (name, sub, tgt) in quick {
         if seen.insert(name.to_ascii_lowercase()) {
@@ -391,15 +536,38 @@ fn build_spotlight_catalog(cfg: &DockConfig) -> Vec<SpotlightEntry> {
         }
     }
 
-    // Scan Start Menu shortcuts cleanly (shallow 2-level walk)
+    // 4. Deep Start Menu scan (up to depth 4, 500 shortcuts — never misses installed apps!)
     let roots = [
         dirs::data_dir().map(|d| d.join(r"Microsoft\Windows\Start Menu\Programs")),
         Some(PathBuf::from(r"C:\ProgramData\Microsoft\Windows\Start Menu\Programs")),
     ];
     for root_opt in roots.into_iter().flatten() {
         scan_shortcuts(&root_opt, 0, &mut seen, &mut out);
-        if out.len() > 200 {
-            break;
+    }
+
+    // 5. Recent Downloads files (top 25)
+    if let Some(dl_dir) = dirs::download_dir().or_else(|| dirs::home_dir().map(|h| h.join("Downloads"))) {
+        if let Ok(rd) = std::fs::read_dir(&dl_dir) {
+            let mut files: Vec<_> = rd
+                .flatten()
+                .filter_map(|e| {
+                    let name = e.file_name().to_string_lossy().to_string();
+                    if name.starts_with('.') || name.eq_ignore_ascii_case("desktop.ini") { return None; }
+                    let m = e.metadata().ok()?.modified().ok()?;
+                    Some((m, name, e.path()))
+                })
+                .collect();
+            files.sort_by(|a, b| b.0.cmp(&a.0));
+            for (_, name, path) in files.into_iter().take(25) {
+                if seen.insert(format!("dl:{}", name.to_ascii_lowercase())) {
+                    out.push(SpotlightEntry {
+                        name,
+                        subtitle: "Downloads File".to_string(),
+                        target: path.to_string_lossy().to_string(),
+                        args: String::new(),
+                    });
+                }
+            }
         }
     }
 
@@ -412,7 +580,7 @@ fn scan_shortcuts(
     seen: &mut std::collections::HashSet<String>,
     out: &mut Vec<SpotlightEntry>,
 ) {
-    if depth > 2 || out.len() > 200 {
+    if depth > 4 || out.len() > 500 {
         return;
     }
     let Ok(entries) = std::fs::read_dir(dir) else {
@@ -770,10 +938,13 @@ unsafe fn paint_popover(hwnd: HWND, st: &mut PopoverState) {
         }
 
         PopoverKind::Spotlight => {
-            // Magnifying glass + real live typing field.
-            draw_txt(&st.rt, "🔍", r(x0 + 14.0, y0 + 10.0, x0 + 48.0, y0 + 48.0), &st.fmt_center, fg_muted);
+            // Crisp vector magnifying glass (replaces glitchy emoji glyph).
+            if let Ok(sb) = st.rt.CreateSolidColorBrush(&fg_muted, None) {
+                st.rt.DrawEllipse(&D2D1_ELLIPSE { point: D2D_POINT_2F { x: x0 + 28.0, y: y0 + 27.0 }, radiusX: 7.5, radiusY: 7.5 }, &sb, 1.9, None);
+                st.rt.DrawLine(D2D_POINT_2F { x: x0 + 33.5, y: y0 + 32.5 }, D2D_POINT_2F { x: x0 + 39.5, y: y0 + 38.5 }, &sb, 2.0, None);
+            }
             let display_text = if st.query.is_empty() {
-                "Spotlight Search — Type an app or setting...".to_string()
+                "Spotlight — Apps, windows, math (25*4), files, or web...".to_string()
             } else {
                 format!("{}|", st.query)
             };
@@ -903,18 +1074,23 @@ unsafe extern "system" fn popover_wndproc(
                     let _ = ShowWindow(hwnd, SW_HIDE);
                 }
                 0x26 if st.kind == PopoverKind::Spotlight => {
-                    // Up arrow
-                    st.selected_idx = st.selected_idx.saturating_sub(1);
-                    paint_popover(hwnd, st);
+                    // Up arrow (wraps cleanly)
+                    let len = filtered_spotlight(st).len();
+                    if len > 0 {
+                        st.selected_idx = if st.selected_idx == 0 { len - 1 } else { st.selected_idx - 1 };
+                        paint_popover(hwnd, st);
+                    }
                 }
-                0x28 if st.kind == PopoverKind::Spotlight => {
-                    // Down arrow
-                    let max = filtered_spotlight(st).len().saturating_sub(1);
-                    st.selected_idx = (st.selected_idx + 1).min(max);
-                    paint_popover(hwnd, st);
+                0x28 | 0x09 if st.kind == PopoverKind::Spotlight => {
+                    // Down arrow / Tab (wraps cleanly)
+                    let len = filtered_spotlight(st).len();
+                    if len > 0 {
+                        st.selected_idx = (st.selected_idx + 1) % len;
+                        paint_popover(hwnd, st);
+                    }
                 }
                 0x0D if st.kind == PopoverKind::Spotlight => {
-                    // Enter launches selected app.
+                    // Enter launches selected app, copies math result, or runs web search.
                     if let Some(item) = filtered_spotlight(st).get(st.selected_idx).cloned() {
                         run_action(hwnd, st, PopAction::LaunchTarget(item.target, item.args));
                     }
@@ -925,7 +1101,12 @@ unsafe extern "system" fn popover_wndproc(
         }
         WM_CHAR if st.kind == PopoverKind::Spotlight => {
             let ch = char::from_u32(wparam.0 as u32).unwrap_or('\0');
-            if ch == '\x08' {
+            if ch == '\x7F' {
+                // Ctrl+Backspace clears entire search box
+                st.query.clear();
+                st.selected_idx = 0;
+                paint_popover(hwnd, st);
+            } else if ch == '\x08' {
                 st.query.pop();
                 st.selected_idx = 0;
                 paint_popover(hwnd, st);
@@ -991,6 +1172,7 @@ unsafe fn run_action(hwnd: HWND, st: &mut PopoverState, action: PopAction) {
         }
         PopAction::ToggleDnd => {
             st.dnd_on = !st.dnd_on;
+            let _ = PostMessageW(st.dock_hwnd, WM_MACDOCK_POPOVER_CMD, WPARAM(POP_CMD_SYNC_DND), LPARAM(if st.dnd_on { 1 } else { 0 }));
             paint_popover(hwnd, st);
         }
         PopAction::MediaPrev => system_status::media_prev(),
@@ -1041,10 +1223,50 @@ unsafe fn run_action(hwnd: HWND, st: &mut PopoverState, action: PopAction) {
                 let _ = PostMessageW(st.dock_hwnd, WM_MACDOCK_POPOVER_CMD, WPARAM(POP_CMD_OPEN_SETTINGS), LPARAM(0));
             } else if tgt == "macdock:restore" {
                 let _ = PostMessageW(st.dock_hwnd, WM_MACDOCK_POPOVER_CMD, WPARAM(POP_CMD_RESTORE_TASKBAR), LPARAM(0));
+            } else if tgt == "macdock:theme" {
+                let _ = PostMessageW(st.dock_hwnd, WM_MACDOCK_POPOVER_CMD, WPARAM(POP_CMD_TOGGLE_THEME), LPARAM(0));
+            } else if tgt == "macdock:expose" {
+                let _ = PostMessageW(st.dock_hwnd, WM_MACDOCK_POPOVER_CMD, WPARAM(POP_CMD_OPEN_EXPOSE), LPARAM(0));
+            } else if tgt == "macdock:notifs" {
+                let _ = PostMessageW(st.dock_hwnd, WM_MACDOCK_POPOVER_CMD, WPARAM(POP_CMD_OPEN_NOTIFS), LPARAM(0));
+            } else if tgt == "macdock:clipboard" {
+                system_status::open_clipboard_history();
+            } else if tgt == "macdock:emoji" {
+                system_status::open_emoji_picker();
+            } else if tgt == "macdock:lock" {
+                system_status::lock_workstation();
+            } else if let Some(raw_h) = tgt.strip_prefix("macdock:hwnd:") {
+                if let Ok(hv) = raw_h.parse::<isize>() {
+                    crate::windows::window_manager::activate_window(hv);
+                }
+            } else if let Some(ans) = tgt.strip_prefix("macdock:copy:") {
+                system_status::copy_text_to_clipboard(ans);
+                let _ = PostMessageW(st.dock_hwnd, WM_MACDOCK_POPOVER_CMD, WPARAM(POP_CMD_COPY_NOTIFY), LPARAM(0));
             } else {
                 let _ = shortcut_resolver::launch_target(&tgt, &args);
             }
         }
+    }
+}
+
+/// Reliably grabs keyboard focus for Spotlight even when triggered from global hotkeys or no-activate bars.
+unsafe fn force_focus_hwnd(hwnd: HWND) {
+    use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
+    use windows::Win32::UI::Input::KeyboardAndMouse::SetFocus;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        BringWindowToTop, GetForegroundWindow, GetWindowThreadProcessId,
+    };
+    let fg = GetForegroundWindow();
+    let cur_tid = GetCurrentThreadId();
+    let fg_tid = if !fg.0.is_null() { GetWindowThreadProcessId(fg, None) } else { 0 };
+    if fg_tid != 0 && fg_tid != cur_tid {
+        let _ = AttachThreadInput(cur_tid, fg_tid, true);
+    }
+    let _ = BringWindowToTop(hwnd);
+    let _ = SetForegroundWindow(hwnd);
+    let _ = SetFocus(hwnd);
+    if fg_tid != 0 && fg_tid != cur_tid {
+        let _ = AttachThreadInput(cur_tid, fg_tid, false);
     }
 }
 
