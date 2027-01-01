@@ -10,12 +10,12 @@
   Exact Package/Identity/Publisher (CN=...) from Partner Center -> Product management -> Product identity.
 
 .PARAMETER Version
-  Four-part MSIX version (default: 2.2.0.0).
+  Four-part MSIX version (default: 4.0.0.0).
 #>
 param(
   [Parameter(Mandatory = $true)][string]$IdentityName,
   [Parameter(Mandatory = $true)][string]$PublisherCN,
-  [string]$Version = "2.2.0.0"
+  [string]$Version = "4.0.0.0"
 )
 
 $ErrorActionPreference = "Stop"
@@ -70,7 +70,7 @@ Save-Tile $logoSrc (Join-Path $assets "Wide310x150Logo.png") 310 150
 
 # Render AppxManifest.xml
 $tpl = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot "AppxManifest.template.xml"), [System.Text.Encoding]::UTF8)
-$manifest = $tpl.Replace("__IDENTITY_NAME__", $IdentityName).Replace("__PUBLISHER_CN__", $PublisherCN).Replace("2.2.0.0", $Version)
+$manifest = $tpl.Replace("__IDENTITY_NAME__", $IdentityName).Replace("__PUBLISHER_CN__", $PublisherCN).Replace('Version="4.0.0.0"', "Version=""$Version""")
 [System.IO.File]::WriteAllText((Join-Path $stage "AppxManifest.xml"), $manifest, (New-Object System.Text.UTF8Encoding($false)))
 
 $outMsix = Join-Path $root "dist\MacDock-$Version-x64.msix"
