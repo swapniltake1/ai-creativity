@@ -262,8 +262,8 @@ impl NotificationManager {
             }
             st.unread = (st.unread + 1).min(99);
 
-            // Respect Do Not Disturb for automatic popup banners.
-            if st.dnd {
+            // Respect Do Not Disturb & master auto-notification flag.
+            if st.dnd || !cfg.auto_notifications_enabled {
                 return;
             }
 
@@ -285,7 +285,8 @@ impl NotificationManager {
 
             paint_notif(self.hwnd, st);
             let _ = ShowWindow(self.hwnd, SW_SHOWNA);
-            let _ = SetTimer(self.hwnd, TIMER_AUTO_HIDE, 4500, None);
+            let dur_ms = cfg.notification_duration_secs.clamp(2, 10) * 1000;
+            let _ = SetTimer(self.hwnd, TIMER_AUTO_HIDE, dur_ms, None);
         }
     }
 
@@ -299,6 +300,7 @@ impl NotificationManager {
             let vis = windows::Win32::UI::WindowsAndMessaging::IsWindowVisible(self.hwnd).as_bool();
             if vis && st.mode == ViewMode::Center {
                 let _ = ShowWindow(self.hwnd, SW_HIDE);
+                release_notif_dib(st);
                 return;
             }
             let _ = KillTimer(self.hwnd, TIMER_AUTO_HIDE);
@@ -617,6 +619,15 @@ unsafe fn draw_notice_row(
     draw_txt(rt, &item.body, D2D_RECT_F { left: x + 44.0, top: y + 24.0, right: x + w - 2.0, bottom: y + 46.0 }, fmt_body, muted);
 }
 
+unsafe fn release_notif_dib(st: &mut NotifState) {
+    if !st.dib.0.is_null() {
+        let _ = DeleteObject(st.dib);
+        st.dib = HBITMAP(std::ptr::null_mut());
+        st.dib_w = 0;
+        st.dib_h = 0;
+    }
+}
+
 unsafe extern "system" fn notif_wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     let ptr = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut NotifState;
     if ptr.is_null() {
@@ -628,17 +639,20 @@ unsafe extern "system" fn notif_wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lp
             let _ = KillTimer(hwnd, TIMER_AUTO_HIDE);
             if st.mode == ViewMode::Banner {
                 let _ = ShowWindow(hwnd, SW_HIDE);
+                release_notif_dib(st);
             }
             LRESULT(0)
         }
         WM_ACTIVATE => {
             if (wparam.0 & 0xFFFF) == WA_INACTIVE as usize && st.mode == ViewMode::Center {
                 let _ = ShowWindow(hwnd, SW_HIDE);
+                release_notif_dib(st);
             }
             LRESULT(0)
         }
         WM_KEYDOWN if wparam.0 == 0x1B => {
             let _ = ShowWindow(hwnd, SW_HIDE);
+            release_notif_dib(st);
             LRESULT(0)
         }
         WM_LBUTTONUP => {

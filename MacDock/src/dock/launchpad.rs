@@ -156,6 +156,7 @@ impl MacLaunchpad {
             if st.visible {
                 st.visible = false;
                 let _ = ShowWindow(self.hwnd, SW_HIDE);
+                release_dib(st);
                 return;
             }
             st.scale = monitor.scale_factor();
@@ -168,8 +169,37 @@ impl MacLaunchpad {
             st.visible = true;
             paint_launchpad(self.hwnd, st);
             let _ = ShowWindow(self.hwnd, SW_SHOW);
-            let _ = SetForegroundWindow(self.hwnd);
+            force_focus_lp(self.hwnd);
         }
+    }
+}
+
+unsafe fn release_dib(st: &mut LaunchpadState) {
+    if !st.dib.0.is_null() {
+        let _ = DeleteObject(st.dib);
+        st.dib = HBITMAP(std::ptr::null_mut());
+        st.dib_w = 0;
+        st.dib_h = 0;
+    }
+}
+
+unsafe fn force_focus_lp(hwnd: HWND) {
+    use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
+    use windows::Win32::UI::Input::KeyboardAndMouse::SetFocus;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        BringWindowToTop, GetForegroundWindow, GetWindowThreadProcessId,
+    };
+    let fg = GetForegroundWindow();
+    let cur_tid = GetCurrentThreadId();
+    let fg_tid = if !fg.0.is_null() { GetWindowThreadProcessId(fg, None) } else { 0 };
+    if fg_tid != 0 && fg_tid != cur_tid {
+        let _ = AttachThreadInput(cur_tid, fg_tid, true);
+    }
+    let _ = BringWindowToTop(hwnd);
+    let _ = SetForegroundWindow(hwnd);
+    let _ = SetFocus(hwnd);
+    if fg_tid != 0 && fg_tid != cur_tid {
+        let _ = AttachThreadInput(cur_tid, fg_tid, false);
     }
 }
 
@@ -380,6 +410,7 @@ unsafe extern "system" fn launchpad_wndproc(hwnd: HWND, msg: u32, wparam: WPARAM
             if (wparam.0 & 0xFFFF) == WA_INACTIVE as usize && st.visible {
                 st.visible = false;
                 let _ = ShowWindow(hwnd, SW_HIDE);
+                release_dib(st);
             }
             LRESULT(0)
         }
@@ -389,6 +420,7 @@ unsafe extern "system" fn launchpad_wndproc(hwnd: HWND, msg: u32, wparam: WPARAM
             let hit = st.tiles.iter().find(|t| x >= t.rect.left && x <= t.rect.right && y >= t.rect.top && y <= t.rect.bottom).cloned();
             st.visible = false;
             let _ = ShowWindow(hwnd, SW_HIDE);
+            release_dib(st);
             if let Some(tile) = hit {
                 let _ = shortcut_resolver::launch_target(&tile.target, &tile.args);
             }
@@ -398,10 +430,12 @@ unsafe extern "system" fn launchpad_wndproc(hwnd: HWND, msg: u32, wparam: WPARAM
             if wparam.0 as u32 == 0x1B {
                 st.visible = false;
                 let _ = ShowWindow(hwnd, SW_HIDE);
+                release_dib(st);
             } else if wparam.0 as u32 == 0x0D {
                 if let Some(first) = st.tiles.first().cloned() {
                     st.visible = false;
                     let _ = ShowWindow(hwnd, SW_HIDE);
+                    release_dib(st);
                     let _ = shortcut_resolver::launch_target(&first.target, &first.args);
                 }
             }

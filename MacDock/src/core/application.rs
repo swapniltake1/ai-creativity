@@ -27,7 +27,8 @@ use crate::core::settings;
 use crate::dock::animation::DockAnimator;
 use crate::dock::control_center::{
     MacPopover, PopoverKind, POP_CMD_COPY_NOTIFY, POP_CMD_OPEN_EXPOSE, POP_CMD_OPEN_NOTIFS,
-    POP_CMD_OPEN_SETTINGS, POP_CMD_RESTORE_TASKBAR, POP_CMD_SYNC_DND, POP_CMD_TOGGLE_THEME,
+    POP_CMD_OPEN_SCRATCHPAD, POP_CMD_OPEN_SETTINGS, POP_CMD_RESTORE_TASKBAR, POP_CMD_SYNC_DND,
+    POP_CMD_TOGGLE_AWAKE, POP_CMD_TOGGLE_FOCUS, POP_CMD_TOGGLE_THEME, POP_CMD_TRIM_RAM,
     WM_MACDOCK_POPOVER_CMD,
 };
 use crate::dock::downloads_stack::DownloadsStack;
@@ -39,14 +40,16 @@ use crate::dock::magnification::{
 };
 use crate::dock::menu_bar::{
     MacMenuBar, MB_CMD_OPEN_BATTERY, MB_CMD_OPEN_CALENDAR, MB_CMD_OPEN_CC, MB_CMD_OPEN_EXPOSE,
-    MB_CMD_OPEN_NOTIFS, MB_CMD_OPEN_SPOTLIGHT, MB_CMD_OPEN_WIFI, MB_CMD_QUIT, MB_CMD_REPAINT,
-    MB_CMD_RESTORE_TASKBAR, MB_CMD_SETTINGS, MB_CMD_TOGGLE_THEME, WM_MACDOCK_MENUBAR_APPBAR,
+    MB_CMD_OPEN_NOTIFS, MB_CMD_OPEN_SCRATCHPAD, MB_CMD_OPEN_SPOTLIGHT, MB_CMD_OPEN_WIFI,
+    MB_CMD_QUIT, MB_CMD_REPAINT, MB_CMD_RESTORE_TASKBAR, MB_CMD_SETTINGS, MB_CMD_TOGGLE_FOCUS,
+    MB_CMD_TOGGLE_THEME, MB_CMD_VOL_DOWN, MB_CMD_VOL_UP, WM_MACDOCK_MENUBAR_APPBAR,
     WM_MACDOCK_MENUBAR_CMD,
 };
 use crate::dock::notifications::{
     diff_notifications, latest_download_marker, NoticeKind, NotificationManager, SystemSnapshot,
 };
 use crate::dock::renderer::{is_dark_theme, DockRenderer};
+use crate::dock::scratchpad::QuickScratchpad;
 use crate::dock::window_preview::WindowPreviewStrip;
 use crate::dock::secondary_display::{
     ExtraDisplay, WM_MACDOCK_EXTRA_CLICK, WM_MACDOCK_EXTRA_LEAVE, WM_MACDOCK_EXTRA_MOVE,
@@ -55,8 +58,8 @@ use crate::dock::secondary_display::{
 use crate::dock::status_tray::{StatusTrayPill, WM_MACDOCK_STATUS_MENU};
 use crate::models::application::normalize_app_id;
 use crate::models::{
-    DockConfig, DockItem, DockPosition, MonitorInfo, MonitorTarget, PinnedApp, RunningApp,
-    TaskbarMode,
+    DockConfig, DockItem, DockPosition, HotCornerAction, MonitorInfo, MonitorTarget, PinnedApp,
+    RunningApp, TaskbarMode,
 };
 use crate::services::{configuration, recovery};
 use crate::ui::context_menu::{show_item_menu, ContextAction};
@@ -85,6 +88,9 @@ const TIMER_REFRESH_DEBOUNCE: usize = 2;
 const TIMER_RECYCLE_BIN_CHECK: usize = 3;
 const TIMER_STATUS_TICK: usize = 4;
 const TIMER_APPBAR_SETTLE: usize = 5;
+const TIMER_FOCUS_TICK: usize = 6;
+const TIMER_RAM_TRIM: usize = 7;
+const TIMER_HOT_CORNERS: usize = 8;
 
 const HOTKEY_SPOTLIGHT: i32 = 1; // Alt+Space
 const HOTKEY_TOGGLE_MODE: i32 = 2; // Ctrl+Alt+M
@@ -94,6 +100,9 @@ const HOTKEY_TILE_LEFT: i32 = 5; // Ctrl+Alt+Left
 const HOTKEY_TILE_RIGHT: i32 = 6; // Ctrl+Alt+Right
 const HOTKEY_CENTER: i32 = 7; // Ctrl+Alt+C
 const HOTKEY_NEXT_MON: i32 = 8; // Ctrl+Alt+N
+const HOTKEY_SCRATCHPAD: i32 = 9; // Ctrl+Alt+S
+const HOTKEY_KEEP_AWAKE: i32 = 10; // Ctrl+Alt+K
+const HOTKEY_FOCUS_TIMER: i32 = 11; // Ctrl+Alt+F
 const WM_HOTKEY_MSG: u32 = 0x0312;
 
 const WM_IPC_OPEN_SETTINGS: &str = "MacDock_IPC_OpenSettings_v1";
@@ -175,6 +184,9 @@ struct DockAppState {
     preview_strip: Option<WindowPreviewStrip>,
     notifications: Option<NotificationManager>,
     expose: Option<ExposeOverlay>,
+    scratchpad: Option<QuickScratchpad>,
+    focus_remaining_secs: Option<u32>,
+    last_hot_corner: Option<u8>,
     last_sys_snap: SystemSnapshot,
     extra_displays: Vec<ExtraDisplay>,
     appbar: DockAppBar,
@@ -250,6 +262,9 @@ impl DockAppState {
             preview_strip: None,
             notifications: None,
             expose: None,
+            scratchpad: None,
+            focus_remaining_secs: None,
+            last_hot_corner: None,
             last_sys_snap: SystemSnapshot::default(),
             extra_displays: Vec::new(),
             appbar: DockAppBar::new(hwnd),
@@ -392,6 +407,18 @@ impl DockAppState {
         self.sync_menu_bar(&cfg);
         self.sync_status_pill(&cfg);
         self.sync_extra_displays(&cfg);
+        system_status::set_keep_awake(cfg.keep_awake_enabled);
+        if let Some(mb) = &mut self.menu_bar {
+            mb.set_focus_and_awake(self.focus_remaining_secs, cfg.keep_awake_enabled);
+        }
+        unsafe {
+            if cfg.hot_corners_enabled {
+                SetTimer(self.hwnd, TIMER_HOT_CORNERS, 350, None);
+            } else {
+                let _ = KillTimer(self.hwnd, TIMER_HOT_CORNERS);
+                self.last_hot_corner = None;
+            }
+        }
         if effective_mode == TaskbarMode::HideNative {
             unsafe {
                 SetTimer(self.hwnd, TIMER_APPBAR_SETTLE, 800, None);
@@ -980,6 +1007,8 @@ pub fn run(open_settings_on_start: bool, is_startup_launch: bool) -> i32 {
         state.preview_strip = WindowPreviewStrip::new();
         state.notifications = NotificationManager::new();
         state.expose = ExposeOverlay::new();
+        state.scratchpad = QuickScratchpad::new();
+        system_status::set_keep_awake(cfg_snap.keep_awake_enabled);
         let init_st = SystemStatus::capture();
         state.last_sys_snap = SystemSnapshot {
             wifi_connected: init_st.wifi_connected,
@@ -1007,6 +1036,9 @@ pub fn run(open_settings_on_start: bool, is_startup_launch: bool) -> i32 {
         let _ = RegisterHotKey(hwnd, HOTKEY_TILE_RIGHT, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 0x27); // Right
         let _ = RegisterHotKey(hwnd, HOTKEY_CENTER, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, b'C' as u32);
         let _ = RegisterHotKey(hwnd, HOTKEY_NEXT_MON, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, b'N' as u32);
+        let _ = RegisterHotKey(hwnd, HOTKEY_SCRATCHPAD, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, b'S' as u32);
+        let _ = RegisterHotKey(hwnd, HOTKEY_KEEP_AWAKE, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, b'K' as u32);
+        let _ = RegisterHotKey(hwnd, HOTKEY_FOCUS_TIMER, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, b'F' as u32);
 
         // Initial render & show.
         state.render_frame();
@@ -1016,8 +1048,14 @@ pub fn run(open_settings_on_start: bool, is_startup_launch: bool) -> i32 {
 
         // Low-frequency Recycle Bin icon sync (once every 15s, tiny Win32 query).
         SetTimer(hwnd, TIMER_RECYCLE_BIN_CHECK, 15_000, None);
-        // Lightweight 2s clock/Wi-Fi/Volume/Battery refresh (only executes when pill is visible in Mode B).
+        // Lightweight 2s clock/Wi-Fi/Volume/Battery/CPU/RAM refresh.
         SetTimer(hwnd, TIMER_STATUS_TICK, 2_000, None);
+        // Gentle idle RAM working-set trimmer (every 60s when enabled).
+        SetTimer(hwnd, TIMER_RAM_TRIM, 60_000, None);
+        // Hot Corners timer only runs when user explicitly enables Hot Corners.
+        if cfg_snap.hot_corners_enabled {
+            SetTimer(hwnd, TIMER_HOT_CORNERS, 350, None);
+        }
         // One-shot settle pass so secondary monitor AppBars snap flush after Explorer auto-hide finishes.
         if cfg_snap.taskbar_mode == TaskbarMode::HideNative {
             SetTimer(hwnd, TIMER_APPBAR_SETTLE, 800, None);
@@ -1284,19 +1322,93 @@ unsafe extern "system" fn dock_wndproc(
                     let mut unread_changed = false;
                     if let Some(notif) = &state.notifications {
                         for (title, body, kind, act) in events {
-                            notif.push(title, body, kind, act, &state.active_monitor, &cfg);
+                            let allowed = match kind {
+                                NoticeKind::Wifi => cfg.notify_wifi,
+                                NoticeKind::Battery => cfg.notify_battery,
+                                NoticeKind::Audio => cfg.notify_audio,
+                                NoticeKind::Display => cfg.notify_displays,
+                                NoticeKind::Download => cfg.notify_downloads,
+                                NoticeKind::Info => true,
+                            };
+                            if allowed {
+                                notif.push(title, body, kind, act, &state.active_monitor, &cfg);
+                            }
                         }
                         let unread = notif.unread_count();
                         if let Some(mb) = &mut state.menu_bar {
                             unread_changed = mb.set_unread_notifs(unread);
                         }
                     }
-                    if next != state.system_status || theme_or_clock_changed || unread_changed {
+                    let force_sec_tick = cfg.show_clock_seconds || cfg.show_cpu_ram_in_menubar;
+                    if next != state.system_status || theme_or_clock_changed || unread_changed || force_sec_tick {
                         state.system_status = next.clone();
                         if let Some(mb) = &mut state.menu_bar {
                             if mb.is_visible() {
                                 mb.set_status(next.clone());
+                                mb.set_focus_and_awake(state.focus_remaining_secs, cfg.keep_awake_enabled);
                                 mb.render(&state.active_monitor, &cfg);
+                            }
+                        }
+                    }
+                }
+                TIMER_FOCUS_TICK => {
+                    let cfg = state.config.lock().unwrap().clone();
+                    if let Some(rem) = state.focus_remaining_secs {
+                        if rem <= 1 {
+                            state.focus_remaining_secs = None;
+                            let _ = KillTimer(hwnd, TIMER_FOCUS_TICK);
+                            if let Some(notif) = &state.notifications {
+                                notif.push(
+                                    "Focus Session Complete",
+                                    format!("Great work! {} min timer finished.", cfg.focus_timer_minutes),
+                                    NoticeKind::Info,
+                                    None,
+                                    &state.active_monitor,
+                                    &cfg,
+                                );
+                            }
+                        } else {
+                            state.focus_remaining_secs = Some(rem - 1);
+                        }
+                        if let Some(pop) = &state.popover {
+                            pop.set_focus_remaining(state.focus_remaining_secs);
+                        }
+                        if let Some(mb) = &mut state.menu_bar {
+                            mb.set_focus_and_awake(state.focus_remaining_secs, cfg.keep_awake_enabled);
+                            if mb.is_visible() {
+                                mb.render(&state.active_monitor, &cfg);
+                            }
+                        }
+                    } else {
+                        let _ = KillTimer(hwnd, TIMER_FOCUS_TICK);
+                    }
+                }
+                TIMER_RAM_TRIM => {
+                    if state.config.lock().unwrap().auto_trim_ram {
+                        let _ = system_status::trim_working_set();
+                    }
+                }
+                TIMER_HOT_CORNERS => {
+                    let cfg = state.config.lock().unwrap().clone();
+                    if !cfg.hot_corners_enabled {
+                        let _ = KillTimer(hwnd, TIMER_HOT_CORNERS);
+                        state.last_hot_corner = None;
+                    } else {
+                        let mut pt = windows::Win32::Foundation::POINT::default();
+                        if windows::Win32::UI::WindowsAndMessaging::GetCursorPos(&mut pt).is_ok() {
+                            let b = state.active_monitor.bounds;
+                            let hit = system_status::detect_hot_corner(pt.x, pt.y, b.left, b.top, b.right, b.bottom, 6);
+                            if hit != state.last_hot_corner {
+                                state.last_hot_corner = hit;
+                                if let Some(c) = hit {
+                                    let action = match c {
+                                        0 => cfg.hot_corner_tl,
+                                        1 => cfg.hot_corner_tr,
+                                        2 => cfg.hot_corner_bl,
+                                        _ => cfg.hot_corner_br,
+                                    };
+                                    run_hot_corner(state, action, &cfg);
+                                }
                             }
                         }
                     }
@@ -1415,6 +1527,32 @@ unsafe extern "system" fn dock_wndproc(
                         notif.set_dnd(lparam.0 != 0);
                     }
                 }
+                POP_CMD_TOGGLE_AWAKE => {
+                    toggle_keep_awake_action(state);
+                }
+                POP_CMD_TOGGLE_FOCUS => {
+                    toggle_focus_timer_action(hwnd, state);
+                }
+                POP_CMD_OPEN_SCRATCHPAD => {
+                    let cfg = state.config.lock().unwrap().clone();
+                    if let Some(sp) = &state.scratchpad {
+                        sp.toggle(&state.active_monitor, &cfg);
+                    }
+                }
+                POP_CMD_TRIM_RAM => {
+                    let (before, after) = system_status::trim_working_set();
+                    let cfg = state.config.lock().unwrap().clone();
+                    if let Some(notif) = &state.notifications {
+                        notif.push(
+                            "Memory Optimized",
+                            format!("RAM: {:.1} MB → {:.1} MB", before, after),
+                            NoticeKind::Info,
+                            None,
+                            &state.active_monitor,
+                            &cfg,
+                        );
+                    }
+                }
                 POP_CMD_TOGGLE_THEME => {
                     let mut cfg = state.config.lock().unwrap();
                     cfg.theme = match cfg.theme {
@@ -1497,6 +1635,24 @@ unsafe extern "system" fn dock_wndproc(
             } else if cmd == MB_CMD_OPEN_EXPOSE {
                 if let Some(ex) = &state.expose {
                     ex.toggle(&state.active_monitor, &cfg, None);
+                }
+            } else if cmd == MB_CMD_TOGGLE_FOCUS {
+                toggle_focus_timer_action(hwnd, state);
+            } else if cmd == MB_CMD_OPEN_SCRATCHPAD {
+                if let Some(sp) = &state.scratchpad {
+                    sp.toggle(&state.active_monitor, &cfg);
+                }
+            } else if cmd == MB_CMD_VOL_UP || cmd == MB_CMD_VOL_DOWN {
+                if cfg.scroll_wheel_volume {
+                    let delta = if cmd == MB_CMD_VOL_UP { 4 } else { -4 };
+                    if let Some(pct) = system_status::nudge_audio_volume(delta) {
+                        state.system_status.volume_percent = Some(pct);
+                        state.system_status.volume_muted = false;
+                        if let Some(mb) = &mut state.menu_bar {
+                            mb.set_status(state.system_status.clone());
+                            mb.render(&state.active_monitor, &cfg);
+                        }
+                    }
                 }
             } else if cmd == MB_CMD_SETTINGS {
                 state.open_settings();
@@ -1717,6 +1873,35 @@ unsafe extern "system" fn dock_wndproc(
             state.handle_context_menu(hit);
             LRESULT(0)
         }
+        0x020A => {
+            // WM_MOUSEWHEEL on Dock: cycle windows on multi-window icon, or adjust volume on empty shelf!
+            let delta = ((wparam.0 >> 16) as u16) as i16;
+            let cfg = state.config.lock().unwrap().clone();
+            if let Some(hidx) = state.interaction.hovered_index {
+                if cfg.scroll_wheel_cycles_windows {
+                    if let Some(item) = state.items.get(hidx) {
+                        if item.windows.len() > 1 {
+                            let cur_pos = item.windows.iter().position(|w| w.is_foreground).unwrap_or(0);
+                            let next_pos = if delta > 0 {
+                                (cur_pos + item.windows.len() - 1) % item.windows.len()
+                            } else {
+                                (cur_pos + 1) % item.windows.len()
+                            };
+                            window_manager::activate_window(item.windows[next_pos].hwnd);
+                            return LRESULT(0);
+                        }
+                    }
+                }
+            }
+            if cfg.scroll_wheel_volume {
+                let step = if delta > 0 { 4 } else { -4 };
+                if let Some(pct) = system_status::nudge_audio_volume(step) {
+                    state.system_status.volume_percent = Some(pct);
+                    state.system_status.volume_muted = false;
+                }
+            }
+            LRESULT(0)
+        }
         WM_DROPFILES => {
             state.handle_drop_files(HDROP(wparam.0 as *mut _));
             LRESULT(0)
@@ -1804,6 +1989,14 @@ unsafe extern "system" fn dock_wndproc(
                 window_manager::snap_foreground_window(window_manager::WindowSnap::CenterLarge);
             } else if id == HOTKEY_NEXT_MON {
                 window_manager::snap_foreground_window(window_manager::WindowSnap::NextMonitor);
+            } else if id == HOTKEY_SCRATCHPAD {
+                if let Some(sp) = &state.scratchpad {
+                    sp.toggle(&state.active_monitor, &cfg);
+                }
+            } else if id == HOTKEY_KEEP_AWAKE {
+                toggle_keep_awake_action(state);
+            } else if id == HOTKEY_FOCUS_TIMER {
+                toggle_focus_timer_action(hwnd, state);
             } else if id == HOTKEY_RESTORE_TASKBAR {
                 state.config.lock().unwrap().taskbar_mode = TaskbarMode::Coexist;
                 let snap = state.config.lock().unwrap().clone();
@@ -1828,6 +2021,10 @@ unsafe extern "system" fn dock_wndproc(
             let _ = UnregisterHotKey(hwnd, HOTKEY_TILE_RIGHT);
             let _ = UnregisterHotKey(hwnd, HOTKEY_CENTER);
             let _ = UnregisterHotKey(hwnd, HOTKEY_NEXT_MON);
+            let _ = UnregisterHotKey(hwnd, HOTKEY_SCRATCHPAD);
+            let _ = UnregisterHotKey(hwnd, HOTKEY_KEEP_AWAKE);
+            let _ = UnregisterHotKey(hwnd, HOTKEY_FOCUS_TIMER);
+            system_status::set_keep_awake(false);
             set_suppress_native_taskbar(false);
             state.extra_displays.clear();
             let _ = KillTimer(hwnd, TIMER_ANIMATION);
@@ -1835,6 +2032,9 @@ unsafe extern "system" fn dock_wndproc(
             let _ = KillTimer(hwnd, TIMER_RECYCLE_BIN_CHECK);
             let _ = KillTimer(hwnd, TIMER_STATUS_TICK);
             let _ = KillTimer(hwnd, TIMER_APPBAR_SETTLE);
+            let _ = KillTimer(hwnd, TIMER_FOCUS_TICK);
+            let _ = KillTimer(hwnd, TIMER_RAM_TRIM);
+            let _ = KillTimer(hwnd, TIMER_HOT_CORNERS);
             if let Some(mb) = &mut state.menu_bar {
                 mb.release_top_appbar();
             }
@@ -1846,5 +2046,104 @@ unsafe extern "system" fn dock_wndproc(
             LRESULT(0)
         }
         _ => DefWindowProcW(hwnd, msg, wparam, lparam),
+    }
+}
+
+fn toggle_keep_awake_action(state: &mut DockAppState) {
+    let next = {
+        let mut c = state.config.lock().unwrap();
+        c.keep_awake_enabled = !c.keep_awake_enabled;
+        c.keep_awake_enabled
+    };
+    let snap = state.config.lock().unwrap().clone();
+    let _ = configuration::save_config(&snap);
+    system_status::set_keep_awake(next);
+    if let Some(mb) = &mut state.menu_bar {
+        mb.set_focus_and_awake(state.focus_remaining_secs, next);
+        if mb.is_visible() {
+            mb.render(&state.active_monitor, &snap);
+        }
+    }
+    if let Some(notif) = &state.notifications {
+        let body = if next {
+            "Screen will stay awake until turned off"
+        } else {
+            "Normal Windows sleep schedule restored"
+        };
+        notif.push(
+            if next { "Caffeine Enabled" } else { "Caffeine Disabled" },
+            body,
+            NoticeKind::Info,
+            None,
+            &state.active_monitor,
+            &snap,
+        );
+    }
+}
+
+fn toggle_focus_timer_action(hwnd: HWND, state: &mut DockAppState) {
+    let cfg = state.config.lock().unwrap().clone();
+    if state.focus_remaining_secs.is_some() {
+        state.focus_remaining_secs = None;
+        unsafe { let _ = KillTimer(hwnd, TIMER_FOCUS_TICK); }
+        if let Some(notif) = &state.notifications {
+            notif.push("Focus Timer Stopped", "Session cancelled", NoticeKind::Info, None, &state.active_monitor, &cfg);
+        }
+    } else {
+        let secs = cfg.focus_timer_minutes.clamp(5, 90) * 60;
+        state.focus_remaining_secs = Some(secs);
+        unsafe { SetTimer(hwnd, TIMER_FOCUS_TICK, 1_000, None); }
+        if let Some(notif) = &state.notifications {
+            notif.push(
+                "Focus Timer Started",
+                format!("{} minutes — stay in the zone!", cfg.focus_timer_minutes),
+                NoticeKind::Info,
+                None,
+                &state.active_monitor,
+                &cfg,
+            );
+        }
+    }
+    if let Some(pop) = &state.popover {
+        pop.set_focus_remaining(state.focus_remaining_secs);
+    }
+    if let Some(mb) = &mut state.menu_bar {
+        mb.set_focus_and_awake(state.focus_remaining_secs, cfg.keep_awake_enabled);
+        if mb.is_visible() {
+            mb.render(&state.active_monitor, &cfg);
+        }
+    }
+}
+
+fn run_hot_corner(state: &mut DockAppState, action: HotCornerAction, cfg: &DockConfig) {
+    match action {
+        HotCornerAction::None => {}
+        HotCornerAction::Launchpad => {
+            if let Some(lp) = &state.launchpad {
+                lp.toggle(&state.active_monitor, cfg);
+            }
+        }
+        HotCornerAction::MissionControl => {
+            if let Some(ex) = &state.expose {
+                ex.toggle(&state.active_monitor, cfg, None);
+            }
+        }
+        HotCornerAction::ShowDesktop => system_status::send_win_key(b'D'),
+        HotCornerAction::Notifications => {
+            if let Some(n) = &state.notifications {
+                n.toggle_center(&state.active_monitor, cfg);
+            }
+        }
+        HotCornerAction::Spotlight => {
+            if let Some(pop) = &state.popover {
+                pop.toggle(PopoverKind::Spotlight, 0, 0, &state.active_monitor, cfg);
+            }
+        }
+        HotCornerAction::Scratchpad => {
+            if let Some(sp) = &state.scratchpad {
+                sp.toggle(&state.active_monitor, cfg);
+            }
+        }
+        HotCornerAction::LockScreen => system_status::lock_workstation(),
     }
 }

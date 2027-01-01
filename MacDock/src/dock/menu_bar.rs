@@ -55,6 +55,10 @@ pub const MB_CMD_OPEN_CALENDAR: usize = 2013;
 pub const MB_CMD_OPEN_SPOTLIGHT: usize = 2014;
 pub const MB_CMD_OPEN_NOTIFS: usize = 2015;
 pub const MB_CMD_OPEN_EXPOSE: usize = 2016;
+pub const MB_CMD_TOGGLE_FOCUS: usize = 2017;
+pub const MB_CMD_OPEN_SCRATCHPAD: usize = 2018;
+pub const MB_CMD_VOL_UP: usize = 2019;
+pub const MB_CMD_VOL_DOWN: usize = 2020;
 pub const MB_CMD_REPAINT: usize = 2099;
 
 const MENUBAR_CLASS: PCWSTR = w!("MacDockMenuBarWindow");
@@ -75,6 +79,8 @@ enum MenuZone {
     Notifications,
     ControlCenter,
     Clock,
+    SysStats,
+    FocusPill,
 }
 
 #[derive(Debug, Clone)]
@@ -104,6 +110,8 @@ pub struct MacMenuBar {
     active_app_name: String,
     status: SystemStatus,
     unread_notifs: usize,
+    focus_remaining_secs: Option<u32>,
+    keep_awake_on: bool,
     _d2d: ID2D1Factory,
     _dwrite: IDWriteFactory,
     rt: ID2D1DCRenderTarget,
@@ -188,6 +196,8 @@ impl MacMenuBar {
                 active_app_name: "Finder".to_string(),
                 status: SystemStatus::capture(),
                 unread_notifs: 0,
+                focus_remaining_secs: None,
+                keep_awake_on: false,
                 _d2d: d2d,
                 _dwrite: dwrite,
                 rt,
@@ -232,6 +242,13 @@ impl MacMenuBar {
         } else {
             false
         }
+    }
+
+    pub fn set_focus_and_awake(&mut self, focus_secs: Option<u32>, awake: bool) -> bool {
+        let changed = self.focus_remaining_secs != focus_secs || self.keep_awake_on != awake;
+        self.focus_remaining_secs = focus_secs;
+        self.keep_awake_on = awake;
+        changed
     }
 
     pub fn sync_visibility(&mut self, show: bool, monitor: &MonitorInfo, cfg: &DockConfig) {
@@ -327,10 +344,13 @@ impl MacMenuBar {
         }
 
         let is_dark = is_dark_theme(cfg.theme);
+        let mb_alpha = cfg.menubar_opacity.clamp(0.35, 0.98);
+        let (ar, ag, ab) = cfg.accent_color.rgb();
+        let accent = color(ar, ag, ab, 1.0);
         let bg = if is_dark {
-            color(0.11, 0.12, 0.15, 0.86)
+            color(0.11, 0.12, 0.15, mb_alpha)
         } else {
-            color(0.95, 0.96, 0.98, 0.84)
+            color(0.95, 0.96, 0.98, mb_alpha)
         };
         let fg = if is_dark {
             color(0.98, 0.99, 1.0, 0.96)
@@ -417,29 +437,35 @@ impl MacMenuBar {
             items.push(HitItem { x0: x, x1: x + app_w, zone: MenuZone::AppName });
             x += app_w + 2.0;
 
-            // Left 3: macOS menu labels (File, Edit, View, Window, Help).
-            let menus = [
-                ("File", 38.0, MenuZone::File),
-                ("Edit", 38.0, MenuZone::Edit),
-                ("View", 44.0, MenuZone::View),
-                ("Window", 62.0, MenuZone::Window),
-                ("Help", 44.0, MenuZone::Help),
-            ];
-            for (lbl, mw, zone) in menus {
-                if hover == Some(zone) {
-                    self.draw_hover(x, mw, hover_bg);
+            // Left 3: macOS menu labels (File, Edit, View, Window, Help) — customizable!
+            if cfg.show_menubar_menus {
+                let menus = [
+                    ("File", 38.0, MenuZone::File),
+                    ("Edit", 38.0, MenuZone::Edit),
+                    ("View", 44.0, MenuZone::View),
+                    ("Window", 62.0, MenuZone::Window),
+                    ("Help", 44.0, MenuZone::Help),
+                ];
+                for (lbl, mw, zone) in menus {
+                    if hover == Some(zone) {
+                        self.draw_hover(x, mw, hover_bg);
+                    }
+                    draw_text(&self.rt, lbl, x + 8.0, mw - 12.0, &self.fmt_menu, fg);
+                    items.push(HitItem { x0: x, x1: x + mw, zone });
+                    x += mw;
                 }
-                draw_text(&self.rt, lbl, x + 8.0, mw - 12.0, &self.fmt_menu, fg);
-                items.push(HitItem { x0: x, x1: x + mw, zone });
-                x += mw;
             }
 
             // Right side (right-to-left layout matching Apple's Big Sur / Sequoia screenshots).
             let mut rx = w_dip - 10.0;
 
-            // Right 1: Single-line macOS Date & Time ("Wed 30 Dec  11:03 AM").
-            let clock_str = self.status.macos_clock_text.clone();
-            let clk_w = (clock_str.chars().count() as f32 * 6.9 + 18.0).clamp(118.0, 178.0);
+            // Right 1: Customizable macOS Date & Time ("Wed 30 Dec  11:03 AM", 24h, seconds, date toggle).
+            let clock_str = self.status.formatted_clock(
+                cfg.clock_format_24h,
+                cfg.show_clock_seconds,
+                cfg.show_clock_date,
+            );
+            let clk_w = (clock_str.chars().count() as f32 * 6.9 + 18.0).clamp(64.0, 210.0);
             rx -= clk_w;
             if hover == Some(MenuZone::Clock) {
                 self.draw_hover(rx, clk_w, hover_bg);
@@ -448,15 +474,17 @@ impl MacMenuBar {
             items.push(HitItem { x0: rx, x1: rx + clk_w, zone: MenuZone::Clock });
             rx -= 2.0;
 
-            // Right 1.5: Notification Center bell icon (with unread blue dot!).
-            let bl_w = 26.0;
-            rx -= bl_w;
-            if hover == Some(MenuZone::Notifications) {
-                self.draw_hover(rx, bl_w, hover_bg);
+            // Right 1.5: Notification Center bell icon (with accent unread dot!).
+            if cfg.show_menubar_bell {
+                let bl_w = 26.0;
+                rx -= bl_w;
+                if hover == Some(MenuZone::Notifications) {
+                    self.draw_hover(rx, bl_w, hover_bg);
+                }
+                self.draw_bell_icon(rx + bl_w * 0.5, cy, fg, self.unread_notifs > 0, accent);
+                items.push(HitItem { x0: rx, x1: rx + bl_w, zone: MenuZone::Notifications });
+                rx -= 2.0;
             }
-            self.draw_bell_icon(rx + bl_w * 0.5, cy, fg, self.unread_notifs > 0);
-            items.push(HitItem { x0: rx, x1: rx + bl_w, zone: MenuZone::Notifications });
-            rx -= 2.0;
 
             // Right 2: Iconic macOS Control Center double-toggle icon.
             let cc_w = 28.0;
@@ -469,34 +497,84 @@ impl MacMenuBar {
             rx -= 4.0;
 
             // Right 3: Spotlight magnifying glass.
-            let sp_w = 28.0;
-            rx -= sp_w;
-            if hover == Some(MenuZone::Search) {
-                self.draw_hover(rx, sp_w, hover_bg);
+            if cfg.show_menubar_spotlight {
+                let sp_w = 28.0;
+                rx -= sp_w;
+                if hover == Some(MenuZone::Search) {
+                    self.draw_hover(rx, sp_w, hover_bg);
+                }
+                self.draw_search_icon(rx + sp_w * 0.5, cy, fg);
+                items.push(HitItem { x0: rx, x1: rx + sp_w, zone: MenuZone::Search });
+                rx -= 4.0;
             }
-            self.draw_search_icon(rx + sp_w * 0.5, cy, fg);
-            items.push(HitItem { x0: rx, x1: rx + sp_w, zone: MenuZone::Search });
-            rx -= 4.0;
 
             // Right 4: Wi-Fi arcs.
-            let wf_w = 28.0;
-            rx -= wf_w;
-            if hover == Some(MenuZone::Wifi) {
-                self.draw_hover(rx, wf_w, hover_bg);
+            if cfg.show_menubar_wifi {
+                let wf_w = 28.0;
+                rx -= wf_w;
+                if hover == Some(MenuZone::Wifi) {
+                    self.draw_hover(rx, wf_w, hover_bg);
+                }
+                self.draw_wifi_icon(rx + wf_w * 0.5, cy, fg, fg_muted);
+                items.push(HitItem { x0: rx, x1: rx + wf_w, zone: MenuZone::Wifi });
+                rx -= 4.0;
             }
-            self.draw_wifi_icon(rx + wf_w * 0.5, cy, fg, fg_muted);
-            items.push(HitItem { x0: rx, x1: rx + wf_w, zone: MenuZone::Wifi });
-            rx -= 4.0;
 
             // Right 5: Battery (if laptop has battery).
-            if let Some(pct) = self.status.battery_percent {
-                let bat_w = 34.0;
-                rx -= bat_w;
-                if hover == Some(MenuZone::Battery) {
-                    self.draw_hover(rx, bat_w, hover_bg);
+            if cfg.show_menubar_battery {
+                if let Some(pct) = self.status.battery_percent {
+                    let bat_w = 34.0;
+                    rx -= bat_w;
+                    if hover == Some(MenuZone::Battery) {
+                        self.draw_hover(rx, bat_w, hover_bg);
+                    }
+                    self.draw_battery_icon(rx + 5.0, cy, pct, self.status.battery_charging, fg, is_dark);
+                    items.push(HitItem { x0: rx, x1: rx + bat_w, zone: MenuZone::Battery });
+                    rx -= 4.0;
                 }
-                self.draw_battery_icon(rx + 5.0, cy, pct, self.status.battery_charging, fg, is_dark);
-                items.push(HitItem { x0: rx, x1: rx + bat_w, zone: MenuZone::Battery });
+            }
+
+            // Right 6: Live Focus / Pomodoro countdown pill (shown only when timer is running).
+            if let Some(rem) = self.focus_remaining_secs {
+                let mins = rem / 60;
+                let secs = rem % 60;
+                let ftxt = format!("● {:02}:{:02}", mins, secs);
+                let fw = 64.0;
+                rx -= fw;
+                if let Ok(fb) = self.rt.CreateSolidColorBrush(&color(ar, ag, ab, 0.22), None) {
+                    self.rt.FillRoundedRectangle(
+                        &D2D1_ROUNDED_RECT {
+                            rect: D2D_RECT_F { left: rx, top: 4.0, right: rx + fw, bottom: MENUBAR_HEIGHT_DIP - 4.0 },
+                            radiusX: 9.0,
+                            radiusY: 9.0,
+                        },
+                        &fb,
+                    );
+                }
+                draw_text(&self.rt, &ftxt, rx + 4.0, fw - 8.0, &self.fmt_clock, accent);
+                items.push(HitItem { x0: rx, x1: rx + fw, zone: MenuZone::FocusPill });
+                rx -= 6.0;
+            }
+
+            // Right 7: Live CPU / RAM chip (`CPU 6% · 7.4G`) + Caffeine dot when awake.
+            if cfg.show_cpu_ram_in_menubar {
+                let sys_txt = if self.keep_awake_on {
+                    format!("☕ {}", self.status.compact_sys_label())
+                } else {
+                    self.status.compact_sys_label()
+                };
+                let sw = (sys_txt.chars().count() as f32 * 6.5 + 14.0).clamp(86.0, 148.0);
+                rx -= sw;
+                if hover == Some(MenuZone::SysStats) {
+                    self.draw_hover(rx, sw, hover_bg);
+                }
+                draw_text(&self.rt, &sys_txt, rx + 2.0, sw - 6.0, &self.fmt_clock, fg_muted);
+                items.push(HitItem { x0: rx, x1: rx + sw, zone: MenuZone::SysStats });
+            } else if self.keep_awake_on {
+                let cw = 26.0;
+                rx -= cw;
+                draw_text(&self.rt, "☕", rx + 2.0, cw - 4.0, &self.fmt_clock, accent);
+                items.push(HitItem { x0: rx, x1: rx + cw, zone: MenuZone::ControlCenter });
             }
 
             let _ = self.rt.EndDraw(None, None);
@@ -685,7 +763,7 @@ impl MacMenuBar {
         }
     }
 
-    unsafe fn draw_bell_icon(&self, cx: f32, cy: f32, fg: D2D1_COLOR_F, has_unread: bool) {
+    unsafe fn draw_bell_icon(&self, cx: f32, cy: f32, fg: D2D1_COLOR_F, has_unread: bool, accent: D2D1_COLOR_F) {
         if let Ok(b) = self.rt.CreateSolidColorBrush(&fg, None) {
             // Simple crisp bell dome + brim + clapper dot
             self.rt.DrawEllipse(
@@ -715,7 +793,7 @@ impl MacMenuBar {
             );
         }
         if has_unread {
-            if let Ok(dot) = self.rt.CreateSolidColorBrush(&color(0.20, 0.58, 1.0, 1.0), None) {
+            if let Ok(dot) = self.rt.CreateSolidColorBrush(&accent, None) {
                 self.rt.FillEllipse(
                     &D2D1_ELLIPSE {
                         point: D2D_POINT_2F { x: cx + 5.2, y: cy - 5.2 },
@@ -903,8 +981,21 @@ unsafe extern "system" fn menubar_wndproc(
                     MenuZone::Notifications => {
                         let _ = PostMessageW(ctx.dock_hwnd, WM_MACDOCK_MENUBAR_CMD, WPARAM(MB_CMD_OPEN_NOTIFS), LPARAM(0));
                     }
+                    MenuZone::SysStats => {
+                        let _ = crate::windows::shortcut_resolver::launch_target("taskmgr.exe", "");
+                    }
+                    MenuZone::FocusPill => {
+                        let _ = PostMessageW(ctx.dock_hwnd, WM_MACDOCK_MENUBAR_CMD, WPARAM(MB_CMD_TOGGLE_FOCUS), LPARAM(0));
+                    }
                 }
             }
+            LRESULT(0)
+        }
+        0x020A => {
+            // WM_MOUSEWHEEL on Top Menu Bar adjusts system volume smoothly!
+            let delta = ((wparam.0 >> 16) as u16) as i16;
+            let cmd = if delta > 0 { MB_CMD_VOL_UP } else { MB_CMD_VOL_DOWN };
+            let _ = PostMessageW(ctx.dock_hwnd, WM_MACDOCK_MENUBAR_CMD, WPARAM(cmd), LPARAM(0));
             LRESULT(0)
         }
         _ => DefWindowProcW(hwnd, msg, wparam, lparam),

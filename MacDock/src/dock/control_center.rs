@@ -48,6 +48,10 @@ pub const POP_CMD_OPEN_EXPOSE: usize = 3004;
 pub const POP_CMD_OPEN_NOTIFS: usize = 3005;
 pub const POP_CMD_COPY_NOTIFY: usize = 3006;
 pub const POP_CMD_SYNC_DND: usize = 3007;
+pub const POP_CMD_TOGGLE_AWAKE: usize = 3008;
+pub const POP_CMD_TOGGLE_FOCUS: usize = 3009;
+pub const POP_CMD_OPEN_SCRATCHPAD: usize = 3010;
+pub const POP_CMD_TRIM_RAM: usize = 3011;
 
 const POPOVER_CLASS: PCWSTR = w!("MacDockMacPopoverWindow");
 const SHADOW_PAD: f32 = 16.0;
@@ -77,6 +81,10 @@ enum PopAction {
     OpenMacDockSettings,
     ToggleTheme,
     RestoreTaskbar,
+    ToggleKeepAwake,
+    ToggleFocusTimer,
+    OpenScratchpad,
+    TrimRam,
     CalPrevMonth,
     CalNextMonth,
     LaunchTarget(String, String),
@@ -107,6 +115,10 @@ struct PopoverState {
     dragging_bright: bool,
     dragging_vol: bool,
     dnd_on: bool,
+    keep_awake_on: bool,
+    focus_remaining_secs: Option<u32>,
+    focus_default_mins: u32,
+    accent_rgb: (f32, f32, f32),
     status: SystemStatus,
     wifi_nets: Vec<WifiNetwork>,
     cal_year: i32,
@@ -200,6 +212,10 @@ impl MacPopover {
                 dragging_bright: false,
                 dragging_vol: false,
                 dnd_on: false,
+                keep_awake_on: false,
+                focus_remaining_secs: None,
+                focus_default_mins: 25,
+                accent_rgb: (0.04, 0.52, 1.0),
                 status: SystemStatus::capture(),
                 wifi_nets: Vec::new(),
                 cal_year: today.0,
@@ -251,11 +267,15 @@ impl MacPopover {
             if st.visible && st.kind == kind {
                 st.visible = false;
                 let _ = ShowWindow(self.hwnd, SW_HIDE);
+                release_pop_dib(st);
                 return;
             }
 
             st.kind = kind;
             st.is_dark = is_dark_theme(cfg.theme);
+            st.accent_rgb = cfg.accent_color.rgb();
+            st.keep_awake_on = cfg.keep_awake_enabled;
+            st.focus_default_mins = cfg.focus_timer_minutes;
             st.scale = monitor.scale_factor();
             st.status = SystemStatus::capture();
             st.today = local_ymd();
@@ -293,14 +313,33 @@ impl MacPopover {
         }
     }
 
+    pub fn set_focus_remaining(&self, secs: Option<u32>) {
+        unsafe {
+            let ptr = GetWindowLongPtrW(self.hwnd, GWLP_USERDATA) as *mut PopoverState;
+            if !ptr.is_null() {
+                (*ptr).focus_remaining_secs = secs;
+            }
+        }
+    }
+
     pub fn hide(&self) {
         unsafe {
             let ptr = GetWindowLongPtrW(self.hwnd, GWLP_USERDATA) as *mut PopoverState;
             if !ptr.is_null() {
                 (*ptr).visible = false;
+                release_pop_dib(&mut *ptr);
             }
             let _ = ShowWindow(self.hwnd, SW_HIDE);
         }
+    }
+}
+
+unsafe fn release_pop_dib(st: &mut PopoverState) {
+    if !st.dib.0.is_null() {
+        let _ = DeleteObject(st.dib);
+        st.dib = HBITMAP(std::ptr::null_mut());
+        st.dib_w = 0;
+        st.dib_h = 0;
     }
 }
 
@@ -325,7 +364,7 @@ impl Drop for MacPopover {
 
 fn popover_size_dip(kind: PopoverKind, st: &PopoverState) -> (f32, f32) {
     match kind {
-        PopoverKind::ControlCenter => (320.0, 468.0),
+        PopoverKind::ControlCenter => (320.0, 562.0),
         PopoverKind::Wifi => {
             let rows = st.wifi_nets.len().clamp(1, 7) as f32;
             (296.0, 96.0 + rows * 34.0 + 44.0)
@@ -506,6 +545,10 @@ fn build_spotlight_catalog(cfg: &DockConfig) -> Vec<SpotlightEntry> {
 
     // 3. Rich Quick MacDock & Windows System Commands
     let quick = [
+        ("Quick Notes Scratchpad", "Open floating persistent notes (Ctrl+Alt+S)", "macdock:scratchpad"),
+        ("Toggle Caffeine (Keep Awake)", "Prevent screen sleep (Ctrl+Alt+K)", "macdock:awake"),
+        ("Start / Stop Focus Timer", "Pomodoro timer in Menu Bar (Ctrl+Alt+F)", "macdock:focus"),
+        ("Trim MacDock Memory", "Free unused working-set RAM right now", "macdock:trimram"),
         ("Mission Control (All Windows)", "View & switch all open windows (Ctrl+Alt+W)", "macdock:expose"),
         ("Notifications Center", "View recent MacDock alerts & Win+N", "macdock:notifs"),
         ("Clipboard History", "Open Windows clipboard history (Win+V)", "macdock:clipboard"),
@@ -692,7 +735,8 @@ unsafe fn paint_popover(hwnd: HWND, st: &mut PopoverState) {
     let border_col = if is_dark { color(1.0, 1.0, 1.0, 0.18) } else { color(0.0, 0.0, 0.0, 0.10) };
     let fg = if is_dark { color(0.96, 0.97, 0.99, 0.98) } else { color(0.09, 0.10, 0.13, 0.95) };
     let fg_muted = if is_dark { color(0.70, 0.72, 0.78, 0.85) } else { color(0.38, 0.40, 0.46, 0.85) };
-    let accent = color(0.04, 0.52, 1.0, 1.0); // macOS Big Sur Blue
+    let (ar, ag, ab) = st.accent_rgb;
+    let accent = color(ar, ag, ab, 1.0);
 
     st.rt.BeginDraw();
     st.rt.Clear(Some(&color(0.0, 0.0, 0.0, 0.0)));
@@ -832,13 +876,53 @@ unsafe fn paint_popover(hwnd: HWND, st: &mut PopoverState) {
             st.hits.push(HitBox { r: m_play, action: PopAction::MediaPlayPause });
             st.hits.push(HitBox { r: m_next, action: PopAction::MediaNext });
 
+            // Power Tools row: Caffeine, Focus Timer, Quick Notes, Trim RAM
+            let tools_r = r(x0 + 12.0, y0 + 388.0, x0 + 308.0, y0 + 440.0);
+            fill_card(&st.rt, tools_r, card_bg, border_col);
+            let sub_bg = if is_dark { color(0.32, 0.33, 0.38, 1.0) } else { color(0.90, 0.91, 0.94, 1.0) };
+            let tw = 67.0_f32;
+            let tgap = 5.0_f32;
+            let tx0 = tools_r.left + 7.0;
+            let ty0 = tools_r.top + 8.0;
+            let ty1 = tools_r.bottom - 8.0;
+            let focus_lbl = match st.focus_remaining_secs {
+                Some(sec) => format!("{:02}:{:02}", sec / 60, sec % 60),
+                None => format!("{}m", st.focus_default_mins),
+            };
+            let tbtns = [
+                ("Awake", st.keep_awake_on, PopAction::ToggleKeepAwake),
+                (focus_lbl.as_str(), st.focus_remaining_secs.is_some(), PopAction::ToggleFocusTimer),
+                ("Notes", false, PopAction::OpenScratchpad),
+                ("RAM", false, PopAction::TrimRam),
+            ];
+            for (bi, (lbl, on, act)) in tbtns.into_iter().enumerate() {
+                let bx = tx0 + bi as f32 * (tw + tgap);
+                let br = r(bx, ty0, bx + tw, ty1);
+                fill_rr(&st.rt, D2D1_ROUNDED_RECT { rect: br, radiusX: 8.0, radiusY: 8.0 }, if on { accent } else { sub_bg });
+                draw_txt(&st.rt, lbl, br, &st.fmt_center, if on { color(1.0, 1.0, 1.0, 1.0) } else { fg });
+                st.hits.push(HitBox { r: br, action: act });
+            }
+
+            // Live System Stats strip (zero crates — pure Win32 telemetry)
+            let stats_r = r(x0 + 12.0, y0 + 448.0, x0 + 308.0, y0 + 486.0);
+            fill_card(&st.rt, stats_r, card_bg, border_col);
+            let stats_txt = format!(
+                "CPU {}%   ·   RAM {:.1}/{:.0} GB ({}%)   ·   Up {}",
+                st.status.cpu_percent,
+                st.status.ram_used_gb,
+                st.status.ram_total_gb,
+                st.status.ram_percent,
+                st.status.uptime_text
+            );
+            draw_txt(&st.rt, &stats_txt, stats_r, &st.fmt_center, fg_muted);
+
             // Bottom quick action card (MacDock Settings / Restore Taskbar)
-            let act_r = r(x0 + 12.0, y0 + 388.0, x0 + 308.0, y0 + 456.0);
+            let act_r = r(x0 + 12.0, y0 + 494.0, x0 + 308.0, y0 + 550.0);
             fill_card(&st.rt, act_r, card_bg, border_col);
-            let b1 = r(act_r.left + 10.0, act_r.top + 16.0, act_r.left + 144.0, act_r.bottom - 16.0);
-            let b2 = r(act_r.left + 152.0, act_r.top + 16.0, act_r.right - 10.0, act_r.bottom - 16.0);
-            fill_rr(&st.rt, D2D1_ROUNDED_RECT { rect: b1, radiusX: 10.0, radiusY: 10.0 }, if is_dark { color(0.32, 0.33, 0.38, 1.0) } else { color(0.90, 0.91, 0.94, 1.0) });
-            fill_rr(&st.rt, D2D1_ROUNDED_RECT { rect: b2, radiusX: 10.0, radiusY: 10.0 }, if is_dark { color(0.32, 0.33, 0.38, 1.0) } else { color(0.90, 0.91, 0.94, 1.0) });
+            let b1 = r(act_r.left + 10.0, act_r.top + 11.0, act_r.left + 144.0, act_r.bottom - 11.0);
+            let b2 = r(act_r.left + 152.0, act_r.top + 11.0, act_r.right - 10.0, act_r.bottom - 11.0);
+            fill_rr(&st.rt, D2D1_ROUNDED_RECT { rect: b1, radiusX: 10.0, radiusY: 10.0 }, sub_bg);
+            fill_rr(&st.rt, D2D1_ROUNDED_RECT { rect: b2, radiusX: 10.0, radiusY: 10.0 }, sub_bg);
             draw_txt(&st.rt, "MacDock Settings", b1, &st.fmt_center, fg);
             draw_txt(&st.rt, "Restore Taskbar", b2, &st.fmt_center, fg);
             st.hits.push(HitBox { r: b1, action: PopAction::OpenMacDockSettings });
@@ -1013,6 +1097,7 @@ unsafe extern "system" fn popover_wndproc(
                 st.dragging_bright = false;
                 st.dragging_vol = false;
                 let _ = ShowWindow(hwnd, SW_HIDE);
+                release_pop_dib(st);
             }
             LRESULT(0)
         }
@@ -1196,7 +1281,31 @@ unsafe fn run_action(hwnd: HWND, st: &mut PopoverState, action: PopAction) {
         PopAction::RestoreTaskbar => {
             st.visible = false;
             let _ = ShowWindow(hwnd, SW_HIDE);
+            release_pop_dib(st);
             let _ = PostMessageW(st.dock_hwnd, WM_MACDOCK_POPOVER_CMD, WPARAM(POP_CMD_RESTORE_TASKBAR), LPARAM(0));
+        }
+        PopAction::ToggleKeepAwake => {
+            st.keep_awake_on = !st.keep_awake_on;
+            let _ = PostMessageW(st.dock_hwnd, WM_MACDOCK_POPOVER_CMD, WPARAM(POP_CMD_TOGGLE_AWAKE), LPARAM(0));
+            paint_popover(hwnd, st);
+        }
+        PopAction::ToggleFocusTimer => {
+            let _ = PostMessageW(st.dock_hwnd, WM_MACDOCK_POPOVER_CMD, WPARAM(POP_CMD_TOGGLE_FOCUS), LPARAM(0));
+            st.visible = false;
+            let _ = ShowWindow(hwnd, SW_HIDE);
+            release_pop_dib(st);
+        }
+        PopAction::OpenScratchpad => {
+            st.visible = false;
+            let _ = ShowWindow(hwnd, SW_HIDE);
+            release_pop_dib(st);
+            let _ = PostMessageW(st.dock_hwnd, WM_MACDOCK_POPOVER_CMD, WPARAM(POP_CMD_OPEN_SCRATCHPAD), LPARAM(0));
+        }
+        PopAction::TrimRam => {
+            st.visible = false;
+            let _ = ShowWindow(hwnd, SW_HIDE);
+            release_pop_dib(st);
+            let _ = PostMessageW(st.dock_hwnd, WM_MACDOCK_POPOVER_CMD, WPARAM(POP_CMD_TRIM_RAM), LPARAM(0));
         }
         PopAction::CalPrevMonth => {
             if st.cal_month == 1 {
@@ -1229,6 +1338,14 @@ unsafe fn run_action(hwnd: HWND, st: &mut PopoverState, action: PopAction) {
                 let _ = PostMessageW(st.dock_hwnd, WM_MACDOCK_POPOVER_CMD, WPARAM(POP_CMD_OPEN_EXPOSE), LPARAM(0));
             } else if tgt == "macdock:notifs" {
                 let _ = PostMessageW(st.dock_hwnd, WM_MACDOCK_POPOVER_CMD, WPARAM(POP_CMD_OPEN_NOTIFS), LPARAM(0));
+            } else if tgt == "macdock:scratchpad" {
+                let _ = PostMessageW(st.dock_hwnd, WM_MACDOCK_POPOVER_CMD, WPARAM(POP_CMD_OPEN_SCRATCHPAD), LPARAM(0));
+            } else if tgt == "macdock:awake" {
+                let _ = PostMessageW(st.dock_hwnd, WM_MACDOCK_POPOVER_CMD, WPARAM(POP_CMD_TOGGLE_AWAKE), LPARAM(0));
+            } else if tgt == "macdock:focus" {
+                let _ = PostMessageW(st.dock_hwnd, WM_MACDOCK_POPOVER_CMD, WPARAM(POP_CMD_TOGGLE_FOCUS), LPARAM(0));
+            } else if tgt == "macdock:trimram" {
+                let _ = PostMessageW(st.dock_hwnd, WM_MACDOCK_POPOVER_CMD, WPARAM(POP_CMD_TRIM_RAM), LPARAM(0));
             } else if tgt == "macdock:clipboard" {
                 system_status::open_clipboard_history();
             } else if tgt == "macdock:emoji" {

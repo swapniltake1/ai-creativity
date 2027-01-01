@@ -1,4 +1,4 @@
-use crate::models::{DockConfig, DockItem, DockPosition, TaskbarMode};
+use crate::models::{CornerStyle, DockConfig, DockItem, DockPosition, TaskbarMode};
 
 /// Clickable auxiliary button rendered on the full-width macOS Dock bar (Mode B).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -110,6 +110,11 @@ pub fn icon_spacing(icon_size: f32) -> f32 {
     (icon_size * 0.16).clamp(6.0, 14.0)
 }
 
+/// Computes scaled spacing honoring user customization (`0.6..=1.8`).
+pub fn icon_spacing_scaled(icon_size: f32, scale: f32) -> f32 {
+    (icon_spacing(icon_size) * scale.clamp(0.6, 1.8)).clamp(3.0, 26.0)
+}
+
 /// Padding inside the glass shelf around the icons.
 pub fn shelf_padding(icon_size: f32) -> (f32, f32) {
     let pad_main = (icon_size * 0.22).clamp(9.0, 16.0);
@@ -166,9 +171,9 @@ pub fn compute_layout(
     screen_h_dip: f32,
 ) -> DockLayout {
     let base = config.icon_size;
-    let spacing = icon_spacing(base);
+    let spacing = icon_spacing_scaled(base, config.icon_spacing_scale);
     let (pad_main, pad_cross) = shelf_padding(base);
-    let sep_space = 15.0_f32;
+    let sep_space = if config.show_separators { 15.0_f32 } else { 4.0_f32 };
     let indicator_band = if config.show_running_indicators {
         2.5
     } else {
@@ -194,8 +199,9 @@ pub fn compute_layout(
             let prev = &items[i - 1];
             let prev_special = prev.is_trash || prev.is_downloads;
             let cur_special = item.is_trash || item.is_downloads;
-            let needs_sep = (prev.is_pinned && !item.is_pinned && !cur_special)
-                || (!prev_special && cur_special);
+            let needs_sep = config.show_separators
+                && ((prev.is_pinned && !item.is_pinned && !cur_special)
+                    || (!prev_special && cur_special));
             if needs_sep {
                 sep_before[i] = true;
                 resting_span += sep_space;
@@ -232,7 +238,11 @@ pub fn compute_layout(
         .min(max_main)
         .max(capsule_len + shadow_margin * 2.0);
     let surface_cross = capsule_thickness + extra_cross + shadow_margin;
-    let corner_radius = (capsule_thickness * 0.30).clamp(16.0, 24.0);
+    let corner_radius = match config.corner_style {
+        CornerStyle::Rounded => (capsule_thickness * 0.30).clamp(16.0, 24.0),
+        CornerStyle::Sharp => 8.0,
+        CornerStyle::Pill => (capsule_thickness * 0.50).clamp(22.0, 48.0),
+    };
 
     let (surface_w, surface_h, cap_x, cap_y, cap_w, cap_h, bar_top_y) = match config.position {
         DockPosition::Bottom => {

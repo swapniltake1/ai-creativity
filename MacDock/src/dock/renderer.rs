@@ -27,7 +27,7 @@ use windows::Win32::UI::WindowsAndMessaging::{UpdateLayeredWindow, ULW_ALPHA};
 
 use crate::dock::application_icons::{fallback_badge_color, ApplicationIconCache};
 use crate::dock::magnification::{BarAction, DockLayout};
-use crate::models::{DockConfig, DockItem, DockPosition, ThemeMode};
+use crate::models::{DockConfig, DockItem, DockPosition, DotStyle, IconStyle, ThemeMode};
 use crate::windows::system_status::SystemStatus;
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -891,42 +891,44 @@ impl DockRenderer {
                 }
             }
 
-            // Unified macOS Big Sur / Sequoia squircle icons across the ENTIRE Dock.
+            // Unified macOS Big Sur / Sequoia squircle icons (customizable via IconStyle).
             let target_lower = item.target.to_ascii_lowercase();
             let name_lower = item.name.to_ascii_lowercase();
+            let allow_builtin_vec = config.icon_style != IconStyle::NativeOnly;
+            let wrap_third_party = config.icon_style == IconStyle::SquircleAll;
             if target_lower == "macdock:launchpad" {
                 self.draw_launchpad_icon(dst);
             } else if target_lower == "macdock:downloads" {
                 self.draw_downloads_icon(dst);
             } else if item.is_trash {
                 self.draw_trash_icon(dst);
-            } else if name_lower == "file explorer" || target_lower.ends_with("\\explorer.exe") {
+            } else if allow_builtin_vec && (name_lower == "file explorer" || target_lower.ends_with("\\explorer.exe")) {
                 self.draw_finder_icon(dst);
-            } else if name_lower == "google chrome" || target_lower.ends_with("\\chrome.exe") {
+            } else if allow_builtin_vec && (name_lower == "google chrome" || target_lower.ends_with("\\chrome.exe")) {
                 self.draw_chrome_icon(dst);
-            } else if name_lower == "microsoft edge" || target_lower.ends_with("\\msedge.exe") {
+            } else if allow_builtin_vec && (name_lower == "microsoft edge" || target_lower.ends_with("\\msedge.exe")) {
                 self.draw_edge_icon(dst);
-            } else if name_lower == "vs code" || target_lower.ends_with("\\code.exe") {
+            } else if allow_builtin_vec && (name_lower == "vs code" || target_lower.ends_with("\\code.exe")) {
                 self.draw_vscode_icon(dst);
-            } else if name_lower == "notepad" || target_lower.ends_with("\\notepad.exe") {
+            } else if allow_builtin_vec && (name_lower == "notepad" || target_lower.ends_with("\\notepad.exe")) {
                 self.draw_notes_icon(dst);
-            } else if target_lower == "ms-settings:" {
+            } else if allow_builtin_vec && target_lower == "ms-settings:" {
                 self.draw_settings_icon(dst);
-            } else if target_lower.ends_with("\\wt.exe") {
+            } else if allow_builtin_vec && target_lower.ends_with("\\wt.exe") {
                 self.draw_terminal_icon(dst);
-            } else if name_lower == "copilot" || target_lower.contains("microsoftofficehub") {
+            } else if allow_builtin_vec && (name_lower == "copilot" || target_lower.contains("microsoftofficehub")) {
                 self.draw_copilot_icon(dst);
-            } else if name_lower == "outlook" || target_lower.contains("outlookforwindows") {
+            } else if allow_builtin_vec && (name_lower == "outlook" || target_lower.contains("outlookforwindows")) {
                 self.draw_outlook_icon(dst);
-            } else if name_lower == "photos" || target_lower.contains("onedrive.photos") {
+            } else if allow_builtin_vec && (name_lower == "photos" || target_lower.contains("onedrive.photos")) {
                 self.draw_photos_icon(dst);
-            } else if name_lower == "snipping tool" || target_lower.contains("screensketch") {
+            } else if allow_builtin_vec && (name_lower == "snipping tool" || target_lower.contains("screensketch")) {
                 self.draw_snip_icon(dst);
-            } else if name_lower == "microsoft store" || target_lower.contains("windowsstore") {
+            } else if allow_builtin_vec && (name_lower == "microsoft store" || target_lower.contains("windowsstore")) {
                 self.draw_store_icon(dst);
-            } else if name_lower == "clock" || target_lower.contains("windowsalarms") {
+            } else if allow_builtin_vec && (name_lower == "clock" || target_lower.contains("windowsalarms")) {
                 self.draw_clock_icon(dst);
-            } else if name_lower == "calculator" || target_lower.ends_with("\\calc.exe") {
+            } else if allow_builtin_vec && (name_lower == "calculator" || target_lower.ends_with("\\calc.exe")) {
                 self.draw_calculator_icon(dst);
             } else {
                 let bmp = self.icons.get_or_load(
@@ -939,28 +941,45 @@ impl DockRenderer {
                 ).cloned();
 
                 // Wrap third-party app icons inside a matching glossy macOS Big Sur squircle tile
-                // so EVERY icon on the Dock shares the exact same shape, corner radius, and polish.
+                // when IconStyle::SquircleAll is active.
                 if let Some(bitmap) = bmp {
-                    let (top_c, bot_c, rim_a) = if is_dark {
-                        (color(0.24, 0.26, 0.31, 0.96), color(0.14, 0.15, 0.19, 0.96), 0.24)
+                    if wrap_third_party {
+                        let (top_c, bot_c, rim_a) = if is_dark {
+                            (color(0.24, 0.26, 0.31, 0.96), color(0.14, 0.15, 0.19, 0.96), 0.24)
+                        } else {
+                            (color(1.0, 1.0, 1.0, 0.98), color(0.90, 0.92, 0.96, 0.98), 0.38)
+                        };
+                        let (sq, w) = self.draw_squircle_bg(dst, top_c, bot_c, rim_a);
+                        let inset = w * 0.14;
+                        let inner = D2D_RECT_F {
+                            left: sq.left + inset,
+                            top: sq.top + inset,
+                            right: sq.right - inset,
+                            bottom: sq.bottom - inset,
+                        };
+                        self.rt.DrawBitmap(
+                            &bitmap,
+                            Some(&inner),
+                            1.0,
+                            D2D1_BITMAP_INTERPOLATION_MODE_LINEAR,
+                            None,
+                        );
                     } else {
-                        (color(1.0, 1.0, 1.0, 0.98), color(0.90, 0.92, 0.96, 0.98), 0.38)
-                    };
-                    let (sq, w) = self.draw_squircle_bg(dst, top_c, bot_c, rim_a);
-                    let inset = w * 0.14;
-                    let inner = D2D_RECT_F {
-                        left: sq.left + inset,
-                        top: sq.top + inset,
-                        right: sq.right - inset,
-                        bottom: sq.bottom - inset,
-                    };
-                    self.rt.DrawBitmap(
-                        &bitmap,
-                        Some(&inner),
-                        1.0,
-                        D2D1_BITMAP_INTERPOLATION_MODE_LINEAR,
-                        None,
-                    );
+                        let pad = (dst.right - dst.left) * 0.05;
+                        let inner = D2D_RECT_F {
+                            left: dst.left + pad,
+                            top: dst.top + pad,
+                            right: dst.right - pad,
+                            bottom: dst.bottom - pad,
+                        };
+                        self.rt.DrawBitmap(
+                            &bitmap,
+                            Some(&inner),
+                            1.0,
+                            D2D1_BITMAP_INTERPOLATION_MODE_LINEAR,
+                            None,
+                        );
+                    }
                 } else {
                     self.draw_fallback_badge(item, dst);
                 }
@@ -978,18 +997,15 @@ impl DockRenderer {
                     radiusX: slot.size * 0.22,
                     radiusY: slot.size * 0.22,
                 };
-                let gcol = if is_dark {
-                    color(1.0, 1.0, 1.0, 0.14)
-                } else {
-                    color(0.0, 0.0, 0.0, 0.08)
-                };
+                let (ar, ag, ab) = config.accent_color.rgb();
+                let gcol = color(ar, ag, ab, if is_dark { 0.26 } else { 0.16 });
                 if let Ok(gb) = self.rt.CreateSolidColorBrush(&gcol, None) {
                     self.rt.FillRoundedRectangle(&glow_rr, &gb);
                 }
             }
 
             // Classic macOS multi-window count badge (2, 3, ...) on top-right when an app has multiple windows.
-            if item.windows.len() > 1 {
+            if config.show_window_count_badge && item.windows.len() > 1 {
                 let badge_txt = if item.windows.len() > 9 { "9+".to_string() } else { item.windows.len().to_string() };
                 let br = (slot.size * 0.21).clamp(7.5, 10.5);
                 let bcx = dst.right - br * 0.55;
@@ -1024,12 +1040,22 @@ impl DockRenderer {
                 }
             }
 
-            // Classic macOS circular running dot tucked neatly beneath each icon.
+            // Customizable running indicator tucked neatly beneath each icon (Dot / Pill / Line / Glow).
             if config.show_running_indicators && item.is_running {
-                let (dot_w, dot_h, dot_alpha) = if item.is_active {
-                    (3.8, 3.8, if is_dark { 0.98 } else { 0.92 })
+                let (dot_w, dot_h) = match (config.dot_style, item.is_active) {
+                    (DotStyle::Dot, true) => (4.2, 4.2),
+                    (DotStyle::Dot, false) => (3.2, 3.2),
+                    (DotStyle::Pill, true) => (14.0, 3.4),
+                    (DotStyle::Pill, false) => (6.0, 3.0),
+                    (DotStyle::Line, true) => (slot.size * 0.44, 2.2),
+                    (DotStyle::Line, false) => (slot.size * 0.22, 2.0),
+                    (DotStyle::Glow, true) => (6.0, 6.0),
+                    (DotStyle::Glow, false) => (3.6, 3.6),
+                };
+                let dot_alpha = if item.is_active {
+                    if is_dark { 0.98 } else { 0.94 }
                 } else {
-                    (3.2, 3.2, if is_dark { 0.68 } else { 0.52 })
+                    if is_dark { 0.65 } else { 0.50 }
                 };
                 let dot_rect = match config.position {
                     DockPosition::Bottom => {
@@ -1063,11 +1089,31 @@ impl DockRenderer {
                         }
                     }
                 };
-                let dot_col = if is_dark {
+                let (ar, ag, ab) = config.accent_color.rgb();
+                let dot_col = if config.dot_style == DotStyle::Glow && item.is_active {
+                    color(ar, ag, ab, 1.0)
+                } else if config.dot_style == DotStyle::Line && item.is_active {
+                    color(ar, ag, ab, dot_alpha)
+                } else if is_dark {
                     color(1.0, 1.0, 1.0, dot_alpha)
                 } else {
                     color(0.08, 0.09, 0.12, dot_alpha)
                 };
+                if config.dot_style == DotStyle::Glow && item.is_active {
+                    let halo = D2D1_ROUNDED_RECT {
+                        rect: D2D_RECT_F {
+                            left: dot_rect.left - 3.0,
+                            top: dot_rect.top - 2.0,
+                            right: dot_rect.right + 3.0,
+                            bottom: dot_rect.bottom + 2.0,
+                        },
+                        radiusX: 5.0,
+                        radiusY: 5.0,
+                    };
+                    if let Ok(hb) = self.rt.CreateSolidColorBrush(&color(ar, ag, ab, 0.36), None) {
+                        self.rt.FillRoundedRectangle(&halo, &hb);
+                    }
+                }
                 if let Ok(db) = self.rt.CreateSolidColorBrush(&dot_col, None) {
                     let dot_rr = D2D1_ROUNDED_RECT {
                         rect: dot_rect,

@@ -259,3 +259,75 @@ fn notification_diff_detects_wifi_battery_audio_and_monitor_changes() {
     let events = diff_notifications(&prev, &cur);
     assert_eq!(events.len(), 4, "should detect Wi-Fi, Low Battery, Mute, and Monitor connect");
 }
+
+#[test]
+fn v24_clock_uptime_and_hot_corner_helpers() {
+    use macdock::windows::system_status::{
+        detect_hot_corner, format_menubar_clock, format_uptime_minutes,
+    };
+    assert_eq!(
+        format_menubar_clock(3, 30, 12, 14, 5, 9, false, false, true),
+        "Wed 30 Dec  2:05 PM"
+    );
+    assert_eq!(
+        format_menubar_clock(3, 30, 12, 14, 5, 9, true, true, false),
+        "14:05:09"
+    );
+    assert_eq!(format_uptime_minutes(45), "45m");
+    assert_eq!(format_uptime_minutes(125), "2h 5m");
+    assert_eq!(format_uptime_minutes(60 * 24 * 3 + 120), "3d 2h");
+
+    assert_eq!(detect_hot_corner(1, 1, 0, 0, 1920, 1080, 6), Some(0));
+    assert_eq!(detect_hot_corner(1919, 2, 0, 0, 1920, 1080, 6), Some(1));
+    assert_eq!(detect_hot_corner(2, 1078, 0, 0, 1920, 1080, 6), Some(2));
+    assert_eq!(detect_hot_corner(1918, 1079, 0, 0, 1920, 1080, 6), Some(3));
+    assert_eq!(detect_hot_corner(500, 500, 0, 0, 1920, 1080, 6), None);
+}
+
+#[test]
+fn v24_config_backwards_compat_and_sanitize() {
+    use macdock::models::{AccentColor, CornerStyle, DotStyle, HotCornerAction, IconStyle};
+    // Old v2.2 JSON without any v2.4 fields must deserialize cleanly with defaults!
+    let old_json = r#"{"icon_size": 48, "theme": "dark"}"#;
+    let mut cfg: DockConfig = serde_json::from_str(old_json).expect("backwards compat deserialize");
+    assert_eq!(cfg.accent_color, AccentColor::Blue);
+    assert_eq!(cfg.dot_style, DotStyle::Dot);
+    assert_eq!(cfg.corner_style, CornerStyle::Rounded);
+    assert_eq!(cfg.icon_style, IconStyle::SquircleAll);
+    assert_eq!(cfg.hot_corner_tl, HotCornerAction::MissionControl);
+    assert!(cfg.show_cpu_ram_in_menubar);
+    assert!(cfg.auto_trim_ram);
+
+    cfg.icon_spacing_scale = 9.0;
+    cfg.menubar_opacity = 0.01;
+    cfg.notification_duration_secs = 99;
+    cfg.focus_timer_minutes = 1;
+    cfg.sanitize();
+    assert_eq!(cfg.icon_spacing_scale, 1.8);
+    assert_eq!(cfg.menubar_opacity, 0.35);
+    assert_eq!(cfg.notification_duration_secs, 10);
+    assert_eq!(cfg.focus_timer_minutes, 5);
+}
+
+#[test]
+fn v24_layout_honors_corner_style_and_separators_toggle() {
+    use macdock::models::CornerStyle;
+    let mut cfg = DockConfig {
+        pinned_apps: vec![PinnedApp::new("Explorer", r"C:\Windows\explorer.exe")],
+        show_downloads_stack: true,
+        show_recycle_bin: true,
+        show_separators: false,
+        corner_style: CornerStyle::Sharp,
+        ..Default::default()
+    };
+    let items = build_dock_items(&cfg, &[]);
+    let sharp = compute_layout(&items, &cfg, &[1.0, 1.0, 1.0], &[0.0, 0.0, 0.0], 1920.0, 1080.0);
+    assert_eq!(sharp.corner_radius, 8.0);
+    assert!(sharp.separators.is_empty(), "separators should hide when disabled");
+
+    cfg.corner_style = CornerStyle::Pill;
+    cfg.show_separators = true;
+    let pill = compute_layout(&items, &cfg, &[1.0, 1.0, 1.0], &[0.0, 0.0, 0.0], 1920.0, 1080.0);
+    assert!(pill.corner_radius > sharp.corner_radius);
+    assert_eq!(pill.separators.len(), 1);
+}

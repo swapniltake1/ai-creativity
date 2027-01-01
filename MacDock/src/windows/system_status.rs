@@ -1,4 +1,5 @@
 use std::mem::size_of;
+use std::sync::Mutex;
 use windows::Win32::Foundation::HANDLE;
 use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
 use windows::Win32::Media::Audio::{
@@ -11,12 +12,20 @@ use windows::Win32::NetworkManagement::WiFi::{
     WLAN_INTERFACE_INFO_LIST,
 };
 use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER};
-use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
-use windows::Win32::System::SystemInformation::GetLocalTime;
+use windows::Win32::System::Power::{
+    GetSystemPowerStatus, SetThreadExecutionState, ES_CONTINUOUS, ES_DISPLAY_REQUIRED,
+    ES_SYSTEM_REQUIRED, SYSTEM_POWER_STATUS,
+};
+use windows::Win32::System::SystemInformation::{
+    GetLocalTime, GetTickCount64, GlobalMemoryStatusEx, MEMORYSTATUSEX,
+};
+use windows::Win32::System::Threading::{GetCurrentProcess, GetSystemTimes};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VIRTUAL_KEY,
     VK_LWIN,
 };
+
+static PREV_CPU_TIMES: Mutex<(u64, u64, u64)> = Mutex::new((0, 0, 0));
 
 /// Live snapshot of system indicators shown in the MacDock Status Pill.
 #[derive(Debug, Clone, PartialEq)]
@@ -39,6 +48,16 @@ pub struct SystemStatus {
     pub date_text: String,
     /// Single-line Apple macOS Menu Bar clock (e.g. `Wed 30 Dec  11:03 AM`).
     pub macos_clock_text: String,
+    /// Live total CPU utilization (`0..=100`).
+    pub cpu_percent: u32,
+    /// Used physical RAM in GB (rounded to 0.1).
+    pub ram_used_gb: f32,
+    /// Total physical RAM in GB.
+    pub ram_total_gb: f32,
+    /// Memory utilization percentage (`0..=100`).
+    pub ram_percent: u32,
+    /// Human-readable system uptime (`4h 12m`, `2d 5h`).
+    pub uptime_text: String,
 }
 
 impl SystemStatus {
@@ -48,6 +67,9 @@ impl SystemStatus {
         let brightness_percent = query_display_brightness();
         let (battery_percent, battery_charging) = query_battery_status();
         let (time_text, date_text, macos_clock_text) = query_clock_text();
+        let cpu_percent = query_cpu_percent();
+        let (ram_used_gb, ram_total_gb, ram_percent) = query_ram_usage();
+        let uptime_text = query_uptime_text();
 
         Self {
             wifi_connected,
@@ -61,7 +83,268 @@ impl SystemStatus {
             time_text,
             date_text,
             macos_clock_text,
+            cpu_percent,
+            ram_used_gb,
+            ram_total_gb,
+            ram_percent,
+            uptime_text,
         }
+    }
+
+    /// Formats the Menu Bar clock honoring 24h / seconds / date preferences.
+    pub fn formatted_clock(&self, use_24h: bool, show_seconds: bool, show_date: bool) -> String {
+        let st = unsafe { GetLocalTime() };
+        format_menubar_clock(
+            st.wDayOfWeek,
+            st.wDay,
+            st.wMonth,
+            st.wHour,
+            st.wMinute,
+            st.wSecond,
+            use_24h,
+            show_seconds,
+            show_date,
+        )
+    }
+
+    /// Compact single-chip telemetry label for the Menu Bar (`CPU 7% · 6.4G`).
+    pub fn compact_sys_label(&self) -> String {
+        format!("CPU {}% · {:.1}G", self.cpu_percent, self.ram_used_gb)
+    }
+}
+
+/// Pure helper to format macOS-style Menu Bar clock strings.
+pub fn format_menubar_clock(
+    day_of_week_idx: u16,
+    day: u16,
+    month_idx: u16,
+    hour24: u16,
+    minute: u16,
+    second: u16,
+    use_24h: bool,
+    show_seconds: bool,
+    show_date: bool,
+) -> String {
+    let time_part = if use_24h {
+        if show_seconds {
+            format!("{:02}:{:02}:{:02}", hour24, minute, second)
+        } else {
+            format!("{:02}:{:02}", hour24, minute)
+        }
+    } else {
+        let (h12, ampm) = match hour24 {
+            0 => (12, "AM"),
+            1..=11 => (hour24, "AM"),
+            12 => (12, "PM"),
+            h => (h - 12, "PM"),
+        };
+        if show_seconds {
+            format!("{}:{:02}:{:02} {}", h12, minute, second, ampm)
+        } else {
+            format!("{}:{:02} {}", h12, minute, ampm)
+        }
+    };
+    if !show_date {
+        return time_part;
+    }
+    let weekday = match day_of_week_idx {
+        0 => "Sun",
+        1 => "Mon",
+        2 => "Tue",
+        3 => "Wed",
+        4 => "Thu",
+        5 => "Fri",
+        6 => "Sat",
+        _ => "",
+    };
+    let month = match month_idx {
+        1 => "Jan",
+        2 => "Feb",
+        3 => "Mar",
+        4 => "Apr",
+        5 => "May",
+        6 => "Jun",
+        7 => "Jul",
+        8 => "Aug",
+        9 => "Sep",
+        10 => "Oct",
+        11 => "Nov",
+        12 => "Dec",
+        _ => "",
+    };
+    format!("{} {} {}  {}", weekday, day, month, time_part)
+}
+
+/// Computes live system CPU usage (`0..=100`) from `GetSystemTimes` deltas (zero threads, zero crates).
+fn query_cpu_percent() -> u32 {
+    unsafe {
+        let mut idle = windows::Win32::Foundation::FILETIME::default();
+        let mut kernel = windows::Win32::Foundation::FILETIME::default();
+        let mut user = windows::Win32::Foundation::FILETIME::default();
+        if GetSystemTimes(Some(&mut idle), Some(&mut kernel), Some(&mut user)).is_err() {
+            return 0;
+        }
+        let to_u64 = |ft: windows::Win32::Foundation::FILETIME| {
+            ((ft.dwHighDateTime as u64) << 32) | (ft.dwLowDateTime as u64)
+        };
+        let i = to_u64(idle);
+        let k = to_u64(kernel);
+        let u = to_u64(user);
+        let Ok(mut prev) = PREV_CPU_TIMES.lock() else {
+            return 0;
+        };
+        let (pi, pk, pu) = *prev;
+        *prev = (i, k, u);
+        if pk == 0 && pu == 0 {
+            return 0;
+        }
+        let di = i.saturating_sub(pi);
+        let dk = k.saturating_sub(pk);
+        let du = u.saturating_sub(pu);
+        let total = dk.saturating_add(du);
+        if total == 0 {
+            return 0;
+        }
+        let busy = total.saturating_sub(di);
+        ((busy as f64 / total as f64) * 100.0).round().clamp(0.0, 100.0) as u32
+    }
+}
+
+/// Reads physical RAM usage via `GlobalMemoryStatusEx` (`<1 µs`, zero allocations).
+fn query_ram_usage() -> (f32, f32, u32) {
+    unsafe {
+        let mut ms = MEMORYSTATUSEX {
+            dwLength: size_of::<MEMORYSTATUSEX>() as u32,
+            ..Default::default()
+        };
+        if GlobalMemoryStatusEx(&mut ms).is_err() || ms.ullTotalPhys == 0 {
+            return (0.0, 0.0, 0);
+        }
+        let gb = (1024.0 * 1024.0 * 1024.0) as f64;
+        let total = ms.ullTotalPhys as f64 / gb;
+        let used = ms.ullTotalPhys.saturating_sub(ms.ullAvailPhys) as f64 / gb;
+        (used as f32, total as f32, ms.dwMemoryLoad.min(100))
+    }
+}
+
+/// Reads formatted Windows uptime since last boot (`3d 4h`, `5h 18m`, `12m`).
+fn query_uptime_text() -> String {
+    let total_mins = unsafe { GetTickCount64() } / 60_000;
+    format_uptime_minutes(total_mins)
+}
+
+pub fn format_uptime_minutes(total_mins: u64) -> String {
+    let days = total_mins / (60 * 24);
+    let hours = (total_mins / 60) % 24;
+    let mins = total_mins % 60;
+    if days > 0 {
+        format!("{}d {}h", days, hours)
+    } else if hours > 0 {
+        format!("{}h {}m", hours, mins)
+    } else {
+        format!("{}m", mins.max(1))
+    }
+}
+
+/// Enables or disables Caffeine / Keep Awake mode via `SetThreadExecutionState` (zero CPU/RAM).
+pub fn set_keep_awake(enabled: bool) {
+    unsafe {
+        let flags = if enabled {
+            ES_CONTINUOUS | ES_DISPLAY_REQUIRED | ES_SYSTEM_REQUIRED
+        } else {
+            ES_CONTINUOUS
+        };
+        let _ = SetThreadExecutionState(flags);
+    }
+}
+
+/// Gently trims unused working-set pages from MacDock's own process memory.
+/// Returns `(before_mb, after_mb)` so users can see real memory savings.
+pub fn trim_working_set() -> (f64, f64) {
+    let before = current_process_working_set_mb();
+    extern "system" {
+        fn SetProcessWorkingSetSize(
+            hprocess: *mut core::ffi::c_void,
+            min_size: usize,
+            max_size: usize,
+        ) -> i32;
+    }
+    unsafe {
+        let hproc = GetCurrentProcess();
+        let _ = SetProcessWorkingSetSize(hproc.0, usize::MAX, usize::MAX);
+    }
+    let after = current_process_working_set_mb();
+    (before, after)
+}
+
+/// Returns current process working-set RAM in megabytes.
+pub fn current_process_working_set_mb() -> f64 {
+    #[repr(C)]
+    #[allow(non_snake_case)]
+    struct PROCESS_MEMORY_COUNTERS {
+        cb: u32,
+        PageFaultCount: u32,
+        PeakWorkingSetSize: usize,
+        WorkingSetSize: usize,
+        QuotaPeakPagedPoolUsage: usize,
+        QuotaPagedPoolUsage: usize,
+        QuotaPeakNonPagedPoolUsage: usize,
+        QuotaNonPagedPoolUsage: usize,
+        PagefileUsage: usize,
+        PeakPagefileUsage: usize,
+    }
+    extern "system" {
+        fn K32GetProcessMemoryInfo(
+            process: *mut core::ffi::c_void,
+            ppsmemcounters: *mut PROCESS_MEMORY_COUNTERS,
+            cb: u32,
+        ) -> i32;
+    }
+    unsafe {
+        let mut pmc = std::mem::zeroed::<PROCESS_MEMORY_COUNTERS>();
+        pmc.cb = size_of::<PROCESS_MEMORY_COUNTERS>() as u32;
+        let hproc = GetCurrentProcess();
+        if K32GetProcessMemoryInfo(hproc.0, &mut pmc, pmc.cb) != 0 {
+            pmc.WorkingSetSize as f64 / (1024.0 * 1024.0)
+        } else {
+            0.0
+        }
+    }
+}
+
+/// Adjusts system master volume by `delta_pct` (e.g. `+4` or `-4`) for mouse-wheel gestures.
+pub fn nudge_audio_volume(delta_pct: i32) -> Option<u32> {
+    let (cur, _) = query_audio_volume();
+    let cur_pct = cur.unwrap_or(50) as i32;
+    let next_pct = (cur_pct + delta_pct).clamp(0, 100) as u32;
+    if set_audio_volume(next_pct as f32 / 100.0) {
+        Some(next_pct)
+    } else {
+        None
+    }
+}
+
+/// Pure helper mapping cursor position to one of 4 screen hot corners.
+pub fn detect_hot_corner(
+    px: i32,
+    py: i32,
+    left: i32,
+    top: i32,
+    right: i32,
+    bottom: i32,
+    threshold_px: i32,
+) -> Option<u8> {
+    let t = threshold_px.max(2);
+    let near_l = px <= left + t && px >= left - 2;
+    let near_r = px >= right - t && px <= right + 2;
+    let near_t = py <= top + t && py >= top - 2;
+    let near_b = py >= bottom - t && py <= bottom + 2;
+    match (near_l, near_r, near_t, near_b) {
+        (true, _, true, _) => Some(0), // Top-Left
+        (_, true, true, _) => Some(1), // Top-Right
+        (true, _, _, true) => Some(2), // Bottom-Left
+        (_, true, _, true) => Some(3), // Bottom-Right
+        _ => None,
     }
 }
 
